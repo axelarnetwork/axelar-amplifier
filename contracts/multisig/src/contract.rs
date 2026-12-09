@@ -1637,9 +1637,12 @@ mod tests {
             (KeyType::Ecdsa, PublicKey::Ecdsa(ecdsa_signer.pub_key)),
             (KeyType::MlDsa65, PublicKey::MlDsa65(mldsa65_signer.pub_key)),
         ] {
-            let res =
-                query_registered_public_key(deps.as_ref(), mldsa65_signer.address.clone(), key_type)
-                    .unwrap();
+            let res = query_registered_public_key(
+                deps.as_ref(),
+                mldsa65_signer.address.clone(),
+                key_type,
+            )
+            .unwrap();
             assert_eq!(from_json::<PublicKey>(&res).unwrap(), expected);
         }
     }
@@ -1691,13 +1694,12 @@ mod tests {
         signer.signature = signer.signed_address.clone();
 
         let res = do_sign(deps.as_mut(), mock_env(), Uint64::from(3u64), &signer);
-        assert!(res
-            .unwrap_err()
-            .to_string()
-            .contains(&ContractError::InvalidSignature {
+        assert!(res.unwrap_err().to_string().contains(
+            &ContractError::InvalidSignature {
                 session_id: Uint64::from(3u64),
                 signer: signer.address.to_string(),
             }
-            .to_string()));
+            .to_string()
+        ));
     }
 }

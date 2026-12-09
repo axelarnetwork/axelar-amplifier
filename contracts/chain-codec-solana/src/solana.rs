@@ -16,6 +16,9 @@ use solana_axelar_std::hasher::Hasher;
 use solana_axelar_std::pubkey::SECP256K1_COMPRESSED_PUBKEY_LEN;
 use solana_axelar_std::PayloadType;
 
+/// The key types whose signatures the solana gateway verifies.
+pub const SUPPORTED_KEY_TYPES: &[multisig::key::KeyType] = &[multisig::key::KeyType::Ecdsa];
+
 #[inline]
 pub fn validate_address(address: &str) -> Result<(), axelar_wasm_std::address::Error> {
     axelar_wasm_std::address::validate_address(address, &AddressFormat::Solana)
@@ -111,7 +114,9 @@ fn to_pub_key(pk: &PublicKey) -> Result<solana_axelar_std::PublicKey, Error> {
             hb.to_array::<SECP256K1_COMPRESSED_PUBKEY_LEN>()
                 .change_context(Error::InvalidPayload)?,
         )),
-        PublicKey::Ed25519(_hb) => Err(Error::InvalidPayload).change_context(Error::InvalidPayload),
+        PublicKey::Ed25519(_) | PublicKey::MlDsa65(_) => {
+            Err(Error::InvalidPayload).change_context(Error::InvalidPayload)
+        }
     }
 }
 
@@ -161,7 +166,9 @@ fn to_signature(
             Ok(recoverable_ecdsa_to_array(&recov)?)
         }
         Signature::EcdsaRecoverable(r) => Ok(recoverable_ecdsa_to_array(r)?),
-        Signature::Ed25519(_ed) => Err(Error::Proof).change_context(Error::Proof),
+        Signature::Ed25519(_) | Signature::MlDsa65(_) => {
+            Err(Error::Proof).change_context(Error::Proof)
+        }
     }
 }
 

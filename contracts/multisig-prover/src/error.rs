@@ -1,7 +1,8 @@
 use axelar_wasm_std::hash::Hash;
 use axelar_wasm_std::{nonempty, IntoContractError};
-use cosmwasm_std::StdError;
+use cosmwasm_std::{Addr, StdError};
 use cw_utils::ParseReplyError;
+use multisig::key::KeyType;
 use router_api::{ChainName, CrossChainId};
 use thiserror::Error;
 
@@ -68,6 +69,13 @@ pub enum ContractError {
     #[error("not enough verifiers")]
     NotEnoughVerifiers,
 
+    #[error("verifier set of {signers} signers takes {len} bytes, more than the {max_len} bytes a storage value can hold")]
+    VerifierSetTooLarge {
+        signers: usize,
+        len: usize,
+        max_len: usize,
+    },
+
     #[error("invalid destination chain '{actual}', expected '{expected}'")]
     InvalidDestinationChain {
         actual: ChainName,
@@ -113,6 +121,12 @@ pub enum ContractError {
 
     #[error("failed to query chain codec contract")]
     FailedToQueryChainCodec,
+
+    #[error("chain codec {chain_codec} does not support key type {key_type}: the chain's gateway cannot verify these signatures")]
+    UnsupportedKeyType {
+        key_type: KeyType,
+        chain_codec: Addr,
+    },
 
     // Generic error to wrap cw_storage_plus errors
     // This should only be used for things that shouldn't happen, such as encountering

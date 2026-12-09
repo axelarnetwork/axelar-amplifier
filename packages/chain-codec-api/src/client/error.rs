@@ -1,5 +1,6 @@
 use axelar_wasm_std::hash::Hash;
 use cosmwasm_schema::cw_serde;
+use multisig::key::KeyType;
 use multisig::msg::SignerWithSig;
 use multisig::verifier_set::VerifierSet;
 use multisig_prover_api::payload::Payload;
@@ -18,6 +19,8 @@ pub enum ClientError {
     },
     #[error("failed to validate address: {address}")]
     ValidateAddress { address: String },
+    #[error("chain codec does not support key type {key_type}")]
+    ValidateKeyType { key_type: KeyType },
     #[error("failed to get payload digest. verifier_set: {verifier_set:?}, payload: {payload:?}, full_message_payloads: {full_message_payloads:?}")]
     PayloadDigest {
         domain_separator: Hash,
@@ -42,6 +45,7 @@ impl ClientError {
                 payload,
             },
             QueryMsg::ValidateAddress { address } => ClientError::ValidateAddress { address },
+            QueryMsg::ValidateKeyType { key_type } => ClientError::ValidateKeyType { key_type },
             QueryMsg::PayloadDigest {
                 domain_separator,
                 verifier_set,

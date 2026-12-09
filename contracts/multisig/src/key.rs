@@ -681,8 +681,14 @@ mod mldsa65_tests {
     fn key_type_serde_names() {
         // the names of the existing key types must not change, stored configs depend on them
         assert_eq!(serde_json::to_string(&KeyType::Ecdsa).unwrap(), "\"ecdsa\"");
-        assert_eq!(serde_json::to_string(&KeyType::Ed25519).unwrap(), "\"ed25519\"");
-        assert_eq!(serde_json::to_string(&KeyType::MlDsa65).unwrap(), "\"ml_dsa65\"");
+        assert_eq!(
+            serde_json::to_string(&KeyType::Ed25519).unwrap(),
+            "\"ed25519\""
+        );
+        assert_eq!(
+            serde_json::to_string(&KeyType::MlDsa65).unwrap(),
+            "\"ml_dsa65\""
+        );
         assert_eq!(
             serde_json::from_str::<KeyType>("\"ml_dsa65\"").unwrap(),
             KeyType::MlDsa65
@@ -728,8 +734,7 @@ mod mldsa65_tests {
         );
         assert_eq!(serde_json::from_str::<PublicKey>(&json).unwrap(), key);
 
-        let sig =
-            Signature::try_from((KeyType::MlDsa65, mldsa65_test_data::signature())).unwrap();
+        let sig = Signature::try_from((KeyType::MlDsa65, mldsa65_test_data::signature())).unwrap();
         let json = serde_json::to_string(&sig).unwrap();
         assert_eq!(serde_json::from_str::<Signature>(&json).unwrap(), sig);
     }
@@ -779,9 +784,7 @@ mod mldsa65_tests {
         );
 
         // a signature of another key type does not pass as an ml-dsa-65 signature
-        assert!(
-            Signature::try_from((KeyType::MlDsa65, ed25519_test_data::signature())).is_err()
-        );
+        assert!(Signature::try_from((KeyType::MlDsa65, ed25519_test_data::signature())).is_err());
     }
 
     #[test]

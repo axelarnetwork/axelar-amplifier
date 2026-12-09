@@ -186,6 +186,20 @@ fn chain_codec_mock_querier_handler(msg: chain_codec_api::msg::QueryMsg) -> Quer
                 .into())
             .into()
         }
+        // like the EVM chain codec: only ECDSA signatures are supported
+        chain_codec_api::msg::QueryMsg::ValidateKeyType { key_type } => {
+            if key_type == multisig::key::KeyType::Ecdsa {
+                Ok(cosmwasm_std::ContractResult::Ok(
+                    to_json_binary(&cosmwasm_std::Empty {}).unwrap(),
+                ))
+                .into()
+            } else {
+                Ok(cosmwasm_std::ContractResult::Err(format!(
+                    "unsupported key type {key_type}"
+                )))
+                .into()
+            }
+        }
         chain_codec_api::msg::QueryMsg::PayloadDigest {
             domain_separator: _,
             verifier_set: _,

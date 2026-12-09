@@ -87,7 +87,10 @@ mod test {
         let vector = mldsa65_test_data::go_vector();
         let signing_key = mldsa65_test_data::signing_key(&vector.seed);
 
-        assert_eq!(mldsa65_test_data::encoded_pub_key(&signing_key), vector.pub_key);
+        assert_eq!(
+            mldsa65_test_data::encoded_pub_key(&signing_key),
+            vector.pub_key
+        );
         // signing is deterministic on both sides, so the signature is reproduced byte for byte
         assert_eq!(
             mldsa65_test_data::sign(&signing_key, vector.message.as_slice()),

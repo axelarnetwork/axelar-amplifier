@@ -183,12 +183,7 @@ pub mod mldsa65_test_data {
 
     /// Deterministic pure ML-DSA-65 signature with an empty context, as tofnd signs.
     pub fn sign(signing_key: &SigningKey<MlDsa65>, msg: &[u8]) -> HexBinary {
-        signing_key
-            .try_sign(msg)
-            .unwrap()
-            .encode()
-            .to_vec()
-            .into()
+        signing_key.try_sign(msg).unwrap().encode().to_vec().into()
     }
 
     pub fn new(address: Addr, signing_key: SigningKey<MlDsa65>) -> TestSigner {

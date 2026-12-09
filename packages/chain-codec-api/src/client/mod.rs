@@ -2,6 +2,7 @@ use axelar_wasm_std::hash::Hash;
 use cosmwasm_std::{Empty, HexBinary};
 pub use error::ClientError;
 use error_stack::{Result, ResultExt};
+use multisig::key::KeyType;
 use multisig::msg::SignerWithSig;
 use multisig::verifier_set::VerifierSet;
 use multisig_prover_api::payload::Payload;
@@ -76,6 +77,13 @@ impl Client<'_> {
 
     pub fn validate_address(&self, address: String) -> Result<Empty, ClientError> {
         let msg = QueryMsg::ValidateAddress { address };
+        self.client
+            .query(&msg)
+            .change_context_lazy(|| ClientError::for_query(msg))
+    }
+
+    pub fn validate_key_type(&self, key_type: KeyType) -> Result<Empty, ClientError> {
+        let msg = QueryMsg::ValidateKeyType { key_type };
         self.client
             .query(&msg)
             .change_context_lazy(|| ClientError::for_query(msg))
