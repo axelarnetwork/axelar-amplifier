@@ -119,7 +119,10 @@ mod tests {
                 predicate::eq(key_id),
                 predicate::eq(tofnd::Algorithm::Ecdsa),
             )
-            .return_once(move |_, _| Ok(expected_pub_key));
+            .return_once({
+                let expected_pub_key = expected_pub_key.clone();
+                move |_, _| Ok(expected_pub_key)
+            });
 
         let (monitoring_client, _) = test_utils::monitoring_client();
         let service = Service::new(multisig, monitoring_client);
@@ -207,7 +210,10 @@ mod tests {
                 predicate::eq(key_id),
                 predicate::eq(tofnd::Algorithm::Ecdsa),
             )
-            .return_once(move |_, _| Ok(pub_key));
+            .return_once({
+                let pub_key = pub_key.clone();
+                move |_, _| Ok(pub_key)
+            });
         multisig
             .expect_sign()
             .with(
@@ -319,7 +325,10 @@ mod tests {
                 predicate::eq(key_id),
                 predicate::eq(tofnd::Algorithm::Ecdsa),
             )
-            .return_once(move |_, _| Ok(pub_key));
+            .return_once({
+                let pub_key = pub_key.clone();
+                move |_, _| Ok(pub_key)
+            });
         multisig
             .expect_sign()
             .with(
@@ -412,7 +421,10 @@ mod tests {
                 predicate::eq(key_id),
                 predicate::eq(tofnd::Algorithm::Ecdsa),
             )
-            .return_once(move |_, _| Ok(pub_key));
+            .return_once({
+                let pub_key = pub_key.clone();
+                move |_, _| Ok(pub_key)
+            });
         multisig
             .expect_sign()
             .with(

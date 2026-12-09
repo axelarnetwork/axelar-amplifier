@@ -15,7 +15,7 @@ use super::proto::sign_response::SignResponse;
 use super::proto::{multisig_client, Algorithm, KeygenRequest, SignRequest};
 use super::Error;
 use crate::types::debug::REDACTED_VALUE;
-use crate::types::PublicKey;
+use crate::types::{PublicKey, ML_DSA_65_SIGNATURE_LENGTH};
 
 type Result<T> = error_stack::Result<T, Error>;
 
@@ -88,6 +88,7 @@ impl Multisig for MultisigClient {
                 KeygenResponse::PubKey(pub_key) => match algorithm {
                     Algorithm::Ecdsa => PublicKey::new_secp256k1(pub_key),
                     Algorithm::Ed25519 => PublicKey::new_ed25519(pub_key),
+                    Algorithm::MlDsa65 => PublicKey::new_ml_dsa_65(pub_key),
                 }
                 .change_context(Error::InvalidKeygenResponse)
                 .inspect_err(|err| {
@@ -138,14 +139,25 @@ impl Multisig for MultisigClient {
             })
             .and_then(|res| match &res {
                 SignResponse::Signature(signature) => match algorithm {
-                    Algorithm::Ecdsa => {
-                        k256::ecdsa::Signature::from_der(signature).map(|sig| sig.to_vec())
-                    }
-                    Algorithm::Ed25519 => {
-                        ed25519_dalek::Signature::from_slice(signature).map(|sig| sig.to_vec())
+                    Algorithm::Ecdsa => k256::ecdsa::Signature::from_der(signature)
+                        .map(|sig| sig.to_vec())
+                        .change_context(Error::InvalidSignResponse),
+                    Algorithm::Ed25519 => ed25519_dalek::Signature::from_slice(signature)
+                        .map(|sig| sig.to_vec())
+                        .change_context(Error::InvalidSignResponse),
+                    // the multisig contract parses and verifies it, here only the length is checked
+                    Algorithm::MlDsa65 => {
+                        if signature.len() == ML_DSA_65_SIGNATURE_LENGTH {
+                            Ok(signature.clone())
+                        } else {
+                            Err(report!(Error::InvalidSignResponse)).attach_printable(format!(
+                                "ml-dsa-65 signature of {} bytes, expected {}",
+                                signature.len(),
+                                ML_DSA_65_SIGNATURE_LENGTH
+                            ))
+                        }
                     }
                 }
-                .change_context(Error::InvalidSignResponse)
                 .inspect_err(|err| {
                     error!(
                         err = LoggableError::from(err).as_value(),

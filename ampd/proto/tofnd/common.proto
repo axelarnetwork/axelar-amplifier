@@ -4,15 +4,23 @@ option go_package = "tofnd;tofnd";
 
 package tofnd;
 
+// Encodings of pub_key and signature per algorithm:
+// - ECDSA: SEC1 compressed secp256k1 point (33 bytes), ASN.1 DER signature
+// - ED25519: raw RFC 8032 public key (32 bytes) and signature (64 bytes)
+// - ML_DSA_65: raw FIPS 204 public key (1952 bytes) and signature (3309 bytes)
+//
+// ML_DSA_65 signs msg_to_sign as is, with pure ML-DSA (not HashML-DSA) and an
+// empty context string.
 enum Algorithm {
   ALGORITHM_ECDSA = 0;
   ALGORITHM_ED25519 = 1;
+  ALGORITHM_ML_DSA_65 = 2;
 }
 
 // Key presence check types
 message KeyPresenceRequest {
   string key_uid = 1;
-  bytes pub_key = 2; // SEC1-encoded compressed pub key bytes to find the right
+  bytes pub_key = 2; // encoded pub key bytes (see Algorithm) to find the right
                      // mnemonic. Latest is used, if empty.
   Algorithm algorithm = 3;
 }
