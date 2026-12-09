@@ -206,7 +206,8 @@ mod tests {
     use crate::multisig::Multisig;
     use crate::state::load_session_signatures;
     use crate::test::common::{
-        build_verifier_set, ecdsa_test_data, ed25519_test_data, signature_test_data, TestSigner,
+        build_verifier_set, ecdsa_test_data, ed25519_test_data, mldsa65_test_data,
+        signature_test_data, TestSigner,
     };
     use crate::types::MultisigState;
     use crate::verifier_set::VerifierSet;
@@ -258,6 +259,7 @@ mod tests {
         let signers = match key_type {
             KeyType::Ecdsa => ecdsa_test_data::signers(),
             KeyType::Ed25519 => ed25519_test_data::signers(),
+            KeyType::MlDsa65 => mldsa65_test_data::signers(),
         };
 
         let verifier_set = build_verifier_set(key_type, &signers);
@@ -409,10 +411,33 @@ mod tests {
         let verifier_set_ed25519 = generate_verifier_set(KeyType::Ed25519, deps.as_mut())
             .unwrap()
             .1;
+        let verifier_set_mldsa65 = generate_verifier_set(KeyType::MlDsa65, deps.as_mut())
+            .unwrap()
+            .1;
         let ecdsa_subkey = verifier_set_ecdsa.id();
         let ed25519_subkey = verifier_set_ed25519.id();
+        assert_eq!(verifier_set_mldsa65.id(), *MLDSA65_SUBKEY);
 
         (deps, ecdsa_subkey, ed25519_subkey)
+    }
+
+    static MLDSA65_SUBKEY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        build_verifier_set(KeyType::MlDsa65, &mldsa65_test_data::signers()).id()
+    });
+
+    /// [signature_test_data] plus the ML-DSA-65 verifier set that [setup] registers third
+    fn all_signature_test_data<'a>(
+        ecdsa_subkey: &'a String,
+        ed25519_subkey: &'a String,
+    ) -> Vec<(KeyType, &'a String, Vec<TestSigner>, Uint64)> {
+        let mut data = signature_test_data(ecdsa_subkey, ed25519_subkey);
+        data.push((
+            KeyType::MlDsa65,
+            &MLDSA65_SUBKEY,
+            mldsa65_test_data::signers(),
+            Uint64::from(3u64),
+        ));
+        data
     }
 
     // TODO: move to external crate?
@@ -683,7 +708,7 @@ mod tests {
         .unwrap();
 
         for (key_type, verifier_set_id, signers, session_id) in
-            signature_test_data(&ecdsa_subkey, &ed25519_subkey)
+            all_signature_test_data(&ecdsa_subkey, &ed25519_subkey)
         {
             do_start_signing_session(
                 deps.as_mut(),
@@ -759,7 +784,7 @@ mod tests {
         .unwrap();
 
         for (key_type, subkey, signers, session_id) in
-            signature_test_data(&ecdsa_subkey, &ed25519_subkey)
+            all_signature_test_data(&ecdsa_subkey, &ed25519_subkey)
         {
             do_start_signing_session(
                 deps.as_mut(),
@@ -823,7 +848,7 @@ mod tests {
         .unwrap();
 
         for (_key_type, subkey, signers, session_id) in
-            signature_test_data(&ecdsa_subkey, &ed25519_subkey)
+            all_signature_test_data(&ecdsa_subkey, &ed25519_subkey)
         {
             do_start_signing_session(
                 deps.as_mut(),
@@ -880,7 +905,7 @@ mod tests {
         .unwrap();
 
         for (_key_type, subkey, signers, session_id) in
-            signature_test_data(&ecdsa_subkey, &ed25519_subkey)
+            all_signature_test_data(&ecdsa_subkey, &ed25519_subkey)
         {
             do_start_signing_session(
                 deps.as_mut(),
@@ -954,7 +979,7 @@ mod tests {
         .unwrap();
 
         for (_key_type, subkey, signers, session_id) in
-            signature_test_data(&ecdsa_subkey, &ed25519_subkey)
+            all_signature_test_data(&ecdsa_subkey, &ed25519_subkey)
         {
             do_start_signing_session(
                 deps.as_mut(),
@@ -1435,7 +1460,7 @@ mod tests {
         .unwrap();
 
         for (_, verifier_set_id, signers, session_id) in
-            signature_test_data(&ecdsa_subkey, &ed25519_subkey)
+            all_signature_test_data(&ecdsa_subkey, &ed25519_subkey)
         {
             do_start_signing_session(
                 deps.as_mut(),
@@ -1578,5 +1603,101 @@ mod tests {
         let res = query(deps.as_ref(), mock_env(), QueryMsg::SigningParameters).unwrap();
         let params: crate::msg::SigningParameters = from_json(res).unwrap();
         assert_eq!(params.block_expiry, initial_params.block_expiry);
+    }
+
+    #[test]
+    fn register_mldsa65_key_alongside_other_key_types() {
+        let mut deps = mock_dependencies();
+        do_instantiate(deps.as_mut()).unwrap();
+
+        // the same verifier holds one key per key type
+        let ecdsa_signer = ecdsa_test_data::signers().remove(0);
+        let mldsa65_signer = mldsa65_test_data::signers().remove(0);
+        assert_eq!(ecdsa_signer.address, mldsa65_signer.address);
+
+        do_register_key(
+            deps.as_mut(),
+            ecdsa_signer.address.clone(),
+            PublicKey::Ecdsa(ecdsa_signer.pub_key.clone()),
+            ecdsa_signer.signed_address.clone(),
+        )
+        .unwrap();
+        let res = do_register_key(
+            deps.as_mut(),
+            mldsa65_signer.address.clone(),
+            PublicKey::MlDsa65(mldsa65_signer.pub_key.clone()),
+            mldsa65_signer.signed_address.clone(),
+        )
+        .unwrap();
+
+        let event = res.events.first().unwrap();
+        assert_eq!(event.ty, "public_key_registered");
+
+        for (key_type, expected) in [
+            (KeyType::Ecdsa, PublicKey::Ecdsa(ecdsa_signer.pub_key)),
+            (KeyType::MlDsa65, PublicKey::MlDsa65(mldsa65_signer.pub_key)),
+        ] {
+            let res =
+                query_registered_public_key(deps.as_ref(), mldsa65_signer.address.clone(), key_type)
+                    .unwrap();
+            assert_eq!(from_json::<PublicKey>(&res).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn should_fail_register_mldsa65_key_if_signature_invalid() {
+        let mut deps = mock_dependencies();
+        do_instantiate(deps.as_mut()).unwrap();
+
+        let signers = mldsa65_test_data::signers();
+        let signer1 = signers.first().unwrap();
+        let signer2 = signers.last().unwrap();
+
+        let res = do_register_key(
+            deps.as_mut(),
+            signer1.address.clone(),
+            PublicKey::MlDsa65(signer1.pub_key.clone()),
+            signer2.signed_address.clone(),
+        );
+        assert_eq!(
+            res.unwrap_err().to_string(),
+            axelar_wasm_std::error::ContractError::from(
+                ContractError::InvalidPublicKeyRegistrationSignature
+            )
+            .to_string()
+        );
+    }
+
+    #[test]
+    fn should_fail_submit_mldsa65_signature_of_other_message() {
+        let (mut deps, _, _) = setup();
+        do_authorize_callers(
+            deps.as_mut(),
+            vec![(cosmos_addr!(PROVER), chain_name!(MOCK_CHAIN))],
+        )
+        .unwrap();
+        // sessions 1 and 2 use the ecdsa and ed25519 verifier sets
+        for subkey in [&*MLDSA65_SUBKEY; 3] {
+            do_start_signing_session(
+                deps.as_mut(),
+                cosmos_addr!(PROVER),
+                subkey,
+                chain_name!(MOCK_CHAIN),
+            )
+            .unwrap();
+        }
+
+        let mut signer = mldsa65_test_data::signers().remove(0);
+        signer.signature = signer.signed_address.clone();
+
+        let res = do_sign(deps.as_mut(), mock_env(), Uint64::from(3u64), &signer);
+        assert!(res
+            .unwrap_err()
+            .to_string()
+            .contains(&ContractError::InvalidSignature {
+                session_id: Uint64::from(3u64),
+                signer: signer.address.to_string(),
+            }
+            .to_string()));
     }
 }
