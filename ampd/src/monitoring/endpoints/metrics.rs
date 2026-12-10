@@ -107,17 +107,16 @@ impl Client {
     ///
     /// * `msg` - The metrics message to record
     ///
-    /// # Returns
-    ///
-    /// Returns `Ok(())` if the metric was successfully recorded, or an error
-    /// if the metrics processor is unavailable or the channel is full.
+    /// Recording is best effort and never fails: when the message cannot be sent
+    /// (the metrics processor is gone or the channel is full), it is dropped and a
+    /// warning is logged.
     ///
     /// # Behavior
     ///
     /// - For `Disabled` clients: Always succeeds without doing anything
     /// - For `WithChannel` clients: Attempts to send the message via channel
     ///    - If sending fails, a warning is logged
-    ///    - [`record_metric`] should never disrupt the main flow of the application
+    ///    - `record_metric` should never disrupt the main flow of the application
     pub fn record_metric(&self, msg: Msg) {
         match self {
             Client::Disabled => (),
@@ -143,11 +142,6 @@ impl Client {
 /// - `MethodRouter`: HTTP route handler for the `/metrics` endpoint
 /// - `Process`: Background processor that handles metric updates
 /// - `Client`: Client for recording metrics throughout the application
-///
-/// # Panics
-///
-/// Panics if the Prometheus registry cannot be created or
-/// if metrics cannot be registered. This should never happen in normal operation.
 pub fn create_endpoint(channel_size: usize) -> (MethodRouter, Process, Client) {
     let (tx, rx) = mpsc::channel(channel_size);
 

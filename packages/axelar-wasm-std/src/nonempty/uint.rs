@@ -81,7 +81,6 @@ impl fmt::Display for Uint64 {
     }
 }
 
-// TODO: consider using macro for these types
 #[cw_serde]
 #[derive(Copy, PartialOrd, Eq, IntoInner)]
 #[serde(try_from = "cosmwasm_std::Uint256")]

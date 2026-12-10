@@ -108,7 +108,7 @@ where
     Q: futures::Stream<Item = nonempty::Vec<msg_queue::QueueMsg>> + Debug,
     S: tofnd::Multisig + Debug,
 {
-    /// Runs the broadcaster task until the message queue is exhausted
+    /// Runs the broadcaster task until the message queue is closed or `token` is cancelled
     ///
     /// This method continuously processes message batches from the queue:
     /// 1. Retrieves the next batch of messages from the queue
@@ -117,9 +117,9 @@ where
     /// 4. Notifies submitters of the transaction result via callbacks
     /// 5. Proceeds to the next batch
     ///
-    /// The task runs until the message queue is closed/exhausted, at which point
-    /// it terminates successfully. Errors during broadcasting are logged and
-    /// communicated back to submitters but don't halt the task.
+    /// The task runs until the message queue is closed (all clients are dropped) or
+    /// `token` is cancelled, at which point it terminates successfully. Errors during
+    /// broadcasting are logged and communicated back to submitters but don't halt the task.
     ///
     /// # Returns
     ///
