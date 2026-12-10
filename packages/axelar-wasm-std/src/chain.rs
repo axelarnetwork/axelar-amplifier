@@ -1,3 +1,4 @@
+use std::any::type_name;
 use std::fmt;
 use std::fmt::Display;
 use std::str::FromStr;
@@ -26,7 +27,7 @@ impl From<Error> for crate::error::ContractError {
 /// ChainName represents the identifier used for chains in Amplifier.
 /// Certain restrictions apply on the string:
 /// - Must not be empty
-/// - Must not exceed `ChainName::MAX_LEN` bytes
+/// - Must not exceed `ChainNameRaw::MAX_LEN` bytes
 /// - Only ASCII characters are allowed
 /// - Must not contain the `FIELD_DELIMITER` character
 /// - The string is lowercased
@@ -132,7 +133,7 @@ impl KeyDeserialize for ChainName {
         String::from_utf8(value)
             .map_err(StdError::invalid_utf8)?
             .then(ChainName::try_from)
-            .map_err(StdError::invalid_utf8)
+            .map_err(|err| StdError::parse_err(type_name::<ChainName>(), err))
     }
 }
 
@@ -293,7 +294,7 @@ impl KeyDeserialize for ChainNameRaw {
         String::from_utf8(value)
             .map_err(StdError::invalid_utf8)?
             .then(ChainNameRaw::try_from)
-            .map_err(StdError::invalid_utf8)
+            .map_err(|err| StdError::parse_err(type_name::<ChainNameRaw>(), err))
     }
 }
 
@@ -449,6 +450,29 @@ mod tests {
             chain_name!("ETHEREUM-1"),
             ChainName::from_str("ETHEREUM-1").unwrap()
         );
+    }
+
+    #[test]
+    fn key_deserialize_reports_invalid_chain_name_as_parse_error() {
+        let invalid_name = format!("chain{FIELD_DELIMITER}").into_bytes();
+
+        assert!(matches!(
+            ChainName::from_vec(invalid_name.clone()).unwrap_err(),
+            StdError::ParseErr { .. }
+        ));
+        assert!(matches!(
+            ChainNameRaw::from_vec(invalid_name).unwrap_err(),
+            StdError::ParseErr { .. }
+        ));
+
+        assert!(matches!(
+            ChainName::from_vec(vec![0xff]).unwrap_err(),
+            StdError::InvalidUtf8 { .. }
+        ));
+        assert!(matches!(
+            ChainNameRaw::from_vec(vec![0xff]).unwrap_err(),
+            StdError::InvalidUtf8 { .. }
+        ));
     }
 
     fn random_chain_name() -> String {
