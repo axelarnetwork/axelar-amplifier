@@ -218,7 +218,11 @@ fn parse_config(
 ) -> error_stack::Result<Config, ConfigError> {
     cfg::builder()
         .add_source(files)
-        .add_source(Environment::with_prefix(clap::crate_name!()))
+        .add_source(
+            Environment::with_prefix(clap::crate_name!())
+                .prefix_separator("_")
+                .separator("__"),
+        )
         .build()?
         .try_deserialize::<Config>()
         .map_err(Report::from)
@@ -463,5 +467,38 @@ mod tests {
         let path = make_file(&dir, "ampd.toml");
 
         assert!(init_config_or_exit(&[path], &Output::Text).is_ok());
+    }
+
+    #[test]
+    fn parse_config_sets_nested_fields_from_env() {
+        let template =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tests/config_template.toml");
+
+        // other tests parse configs concurrently, so only set fields that are valid on their own
+        temp_env::with_vars(
+            [
+                ("AMPD_TM_GRPC_TIMEOUT", Some("7s")),
+                ("AMPD_EVENT_SUB__BLOCK_PROCESSING_BUFFER", Some("7")),
+                ("AMPD_MONITORING_SERVER__ENABLED", Some("true")),
+                (
+                    "AMPD_MONITORING_SERVER__BIND_ADDRESS",
+                    Some("127.0.0.1:4000"),
+                ),
+            ],
+            || {
+                let config = parse_config(vec![File::from(template.clone())]).unwrap();
+
+                assert_eq!(config.tm_grpc_timeout, std::time::Duration::from_secs(7));
+                assert_eq!(config.event_sub.block_processing_buffer, 7);
+                assert!(matches!(
+                    config.monitoring_server,
+                    ampd::monitoring::Config::Enabled { bind_address, .. }
+                        if bind_address.to_string() == "127.0.0.1:4000"
+                ));
+                // fields not set in the environment keep the value of the file
+                assert_eq!(config.tm_jsonrpc.as_str(), "http://localhost:26657/");
+                assert_eq!(config.broadcast.chain_id.as_str(), "axelar-dojo-1");
+            },
+        );
     }
 }

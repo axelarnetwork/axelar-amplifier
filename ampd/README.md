@@ -231,6 +231,8 @@ bind_address = "127.0.0.1:3000"
 By default, ampd loads the config file from `~/.ampd/config.toml` when running any command.
 This can be overridden by passing `--config [path]`. Config values can also be set via
 environment variables with the `AMPD_` prefix (e.g. `AMPD_TM_JSONRPC`, `AMPD_BROADCAST__CHAIN_ID`).
+A double underscore separates the levels of a nested field (`AMPD_BROADCAST__CHAIN_ID` sets `chain_id` in
+`[broadcast]`); single underscores are part of a field name. Environment variables override the config file.
 
 **Note on required fields:** Sections that are completely omitted get sensible defaults. However, if you
 include a section (e.g. `[broadcast]`), all fields within it are required. See the full config reference
@@ -273,7 +275,8 @@ retry_delay = "1s"
 retry_max_attempts = 3
 ```
 
-Can also be set via `AMPD_HANDLERS_` env vars (e.g. `AMPD_HANDLERS_CHAIN_NAME=ethereum`).
+Can also be set via `AMPD_HANDLERS_` env vars (e.g. `AMPD_HANDLERS_CHAIN_NAME=ethereum`), with a double
+underscore for nested fields (e.g. `AMPD_HANDLERS_MONITORING_SERVER__ENABLED=true`).
 
 #### Handler-specific configs
 
