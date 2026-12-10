@@ -360,4 +360,27 @@ mod tests {
             },
         );
     }
+
+    #[test]
+    fn config_loads_partial_event_handler_config_from_env_vars() {
+        let prefix = "MY_RETRYING_HANDLER";
+
+        temp_env::with_vars(
+            vec![
+                (format!("{prefix}_CHAIN_NAME"), Some("some-chain")),
+                (format!("{prefix}_RETRY_MAX_ATTEMPTS"), Some("7")),
+            ],
+            || {
+                let config = builder::<Config>().add_env_source(prefix).build().unwrap();
+
+                assert_eq!(
+                    config.event_handler,
+                    event::event_handler::Config {
+                        retry_max_attempts: 7,
+                        ..Default::default()
+                    }
+                );
+            },
+        );
+    }
 }
