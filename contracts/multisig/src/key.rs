@@ -20,7 +20,6 @@ const ECDSA_COMPRESSED_PUBKEY_LEN: usize = 33;
 pub enum KeyType {
     Ecdsa,
     Ed25519,
-    /// ML-DSA-65 (FIPS 204). Serialized as `ml_dsa65`.
     MlDsa65,
 }
 
@@ -30,7 +29,6 @@ pub enum Signature {
     Ecdsa(NonRecoverable),
     EcdsaRecoverable(Recoverable),
     Ed25519(HexBinary),
-    /// Raw FIPS 204 encoding (`sigEncode`) of a pure ML-DSA-65 signature with an empty context
     MlDsa65(HexBinary),
 }
 
@@ -130,7 +128,6 @@ pub enum PublicKey {
     #[serde(deserialize_with = "deserialize_ed25519_key")]
     Ed25519(HexBinary),
 
-    /// ML-DSA-65 public key in the raw FIPS 204 encoding (`pkEncode`, 1952 bytes)
     #[serde(deserialize_with = "deserialize_mldsa65_key")]
     MlDsa65(HexBinary),
 }

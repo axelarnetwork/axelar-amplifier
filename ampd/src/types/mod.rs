@@ -16,10 +16,7 @@ pub mod debug;
 mod key;
 #[cfg(test)]
 pub use key::test_utils::random_cosmos_public_key;
-pub use key::{
-    CosmosPublicKey, MlDsa65PublicKey, PublicKey, ML_DSA_65_PUBLIC_KEY_LENGTH,
-    ML_DSA_65_SIGNATURE_LENGTH,
-};
+pub use key::{CosmosPublicKey, PublicKey, ML_DSA_65_SIGNATURE_LENGTH};
 
 pub type EVMAddress = Address;
 pub type Hash = H256;
