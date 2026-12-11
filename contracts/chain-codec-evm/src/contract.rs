@@ -78,11 +78,10 @@ mod key_type_tests {
         };
 
         assert!(validate(KeyType::Ecdsa).is_ok());
-        for key_type in [KeyType::Ed25519, KeyType::MlDsa65] {
-            assert!(validate(key_type)
-                .unwrap_err()
-                .to_string()
-                .contains("does not support signatures of key type"));
-        }
+        assert!(validate(KeyType::MlDsa65).is_ok());
+        assert!(validate(KeyType::Ed25519)
+            .unwrap_err()
+            .to_string()
+            .contains("does not support signatures of key type"));
     }
 }

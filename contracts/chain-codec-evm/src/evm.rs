@@ -18,8 +18,12 @@ use sha3::{Digest, Keccak256};
 
 const PREFIX: &str = "\x19Ethereum Signed Message:\n96";
 
-/// The key types whose signatures the evm gateway verifies.
-pub const SUPPORTED_KEY_TYPES: &[multisig::key::KeyType] = &[multisig::key::KeyType::Ecdsa];
+/// The key types whose signatures the evm gateway verifies. ML-DSA-65 signatures need the
+/// `AxelarAmplifierGatewayMLDSA65` gateway of axelar-gmp-sdk-solidity.
+pub const SUPPORTED_KEY_TYPES: &[multisig::key::KeyType] = &[
+    multisig::key::KeyType::Ecdsa,
+    multisig::key::KeyType::MlDsa65,
+];
 
 #[inline]
 pub fn validate_address(address: &str) -> Result<(), axelar_wasm_std::address::Error> {
@@ -157,17 +161,27 @@ mod tests {
     use std::str::FromStr;
 
     use assert_ok::assert_ok;
+    use axelar_wasm_std::nonempty;
+    use axelar_wasm_std::snapshot::Participant;
     use chain_codec_api::Payload;
+    use cosmwasm_std::testing::MockApi;
     use cosmwasm_std::HexBinary;
+    use cosmwasm_std::Uint128;
     use elliptic_curve::consts::U32;
+    use ethers_core::abi::AbiDecode;
+    use ethers_core::types::Address;
     use ethers_core::types::Signature as EthersSignature;
     use evm_gateway::evm_address;
+    use evm_gateway::ApproveMessagesCall;
     use generic_array::GenericArray;
     use hex::FromHex;
     use itertools::Itertools;
     use k256::ecdsa::{RecoveryId, Signature as K256Signature};
-    use multisig::key::{KeyType, KeyTyped, Signature};
+    use ml_dsa::{Keypair, MlDsa65, Seed, Signer as _, SigningKey};
+    use multisig::key::{KeyType, KeyTyped, PublicKey, Signature};
     use multisig::msg::{Signer, SignerWithSig};
+    use multisig::verifier_set::VerifierSet;
+    use sha3::{Digest, Keccak256};
 
     use super::{command_type_from_payload, encode_execute_data, payload_digest, CommandType};
     use crate::test::test_data::{
@@ -329,6 +343,103 @@ mod tests {
         } else {
             panic!("Invalid signature type")
         }
+    }
+
+    /// ML-DSA-65 signing keys from fixed seeds, signing deterministically as tofnd does.
+    fn ml_dsa_65_signing_keys(n: u8) -> Vec<SigningKey<MlDsa65>> {
+        (1..=n)
+            .map(|i| SigningKey::<MlDsa65>::from_seed(&Seed::try_from([i; 32].as_slice()).unwrap()))
+            .collect()
+    }
+
+    fn ml_dsa_65_verifier_set(keys: &[SigningKey<MlDsa65>]) -> VerifierSet {
+        let participants: Vec<(_, _)> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, key)| {
+                (
+                    Participant {
+                        address: MockApi::default().addr_make(format!("verifier{i}").as_str()),
+                        weight: nonempty::Uint128::one(),
+                    },
+                    PublicKey::MlDsa65(HexBinary::from(key.verifying_key().encode().to_vec())),
+                )
+            })
+            .collect();
+
+        VerifierSet::new(participants, Uint128::from(2u128), 1)
+    }
+
+    #[test]
+    fn ml_dsa_65_approve_messages_execute_data() {
+        let domain_separator = domain_separator();
+        let keys = ml_dsa_65_signing_keys(3);
+        let verifier_set = ml_dsa_65_verifier_set(&keys);
+        let payload = Payload::Messages(messages());
+
+        let digest = assert_ok!(payload_digest(&domain_separator, &verifier_set, &payload));
+
+        // the first two keys sign
+        let signers_with_sigs: Vec<_> = verifier_set
+            .signers
+            .values()
+            .filter_map(|signer| {
+                let key = keys.iter().take(2).find(|key| {
+                    PublicKey::MlDsa65(HexBinary::from(key.verifying_key().encode().to_vec()))
+                        == signer.pub_key
+                })?;
+                let signature = key.try_sign(&digest).unwrap().encode().to_vec();
+
+                Some(signer.with_sig(
+                    Signature::try_from((KeyType::MlDsa65, HexBinary::from(signature))).unwrap(),
+                ))
+            })
+            .collect();
+        assert_eq!(signers_with_sigs.len(), 2);
+
+        let execute_data = assert_ok!(encode_execute_data(
+            &domain_separator,
+            &verifier_set,
+            signers_with_sigs,
+            &payload
+        ));
+
+        let call = ApproveMessagesCall::decode(execute_data.as_slice()).unwrap();
+
+        // the signer addresses are keccak256(public key)[12..], sorted
+        let mut expected_signers: Vec<_> = keys
+            .iter()
+            .map(|key| Address::from_slice(&Keccak256::digest(key.verifying_key().encode())[12..]))
+            .collect();
+        expected_signers.sort();
+        let signers: Vec<_> = call
+            .proof
+            .signers
+            .signers
+            .iter()
+            .map(|s| s.signer)
+            .collect();
+        assert_eq!(signers, expected_signers);
+        assert_eq!(call.proof.signers.threshold, 2);
+
+        // each signature is the public key followed by the signature, sorted by signer address
+        assert_eq!(call.proof.signatures.len(), 2);
+        let mut previous = Address::zero();
+        for entry in &call.proof.signatures {
+            assert_eq!(entry.len(), 1952 + 3309);
+            let (pub_key, signature) = entry.split_at(1952);
+
+            let address = Address::from_slice(&Keccak256::digest(pub_key)[12..]);
+            assert!(address > previous);
+            previous = address;
+
+            let signature =
+                Signature::try_from((KeyType::MlDsa65, HexBinary::from(signature))).unwrap();
+            let pub_key = PublicKey::MlDsa65(HexBinary::from(pub_key));
+            assert_ok!(signature.verify(digest, &pub_key));
+        }
+
+        goldie::assert!(execute_data.to_hex());
     }
 
     fn signers_with_sigs<'a>(

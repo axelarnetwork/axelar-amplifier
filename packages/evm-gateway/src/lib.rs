@@ -10,7 +10,7 @@ use ethers_core::abi::{encode, Tokenize};
 use ethers_core::types::{Address, Bytes, U256};
 use ethers_core::utils::public_key_to_address;
 use k256::ecdsa::VerifyingKey;
-use multisig::key::PublicKey;
+use multisig::key::{PublicKey, Signature};
 use multisig::msg::{Signer, SignerWithSig};
 use multisig::verifier_set::VerifierSet;
 use router_api::Message as RouterMessage;
@@ -107,13 +107,24 @@ impl Proof {
 
         let signatures = signers_with_sigs
             .into_iter()
-            .map(|signer| Bytes::from(signer.signature.as_ref().to_vec()))
+            .map(|signer| Bytes::from(proof_signature(&signer)))
             .collect::<Vec<_>>();
 
         Ok(Proof {
             signers,
             signatures,
         })
+    }
+}
+
+/// The entry of a signer in the proof's signatures. An ECDSA signer is recovered from its signature,
+/// but an ML-DSA-65 one cannot be, so its entry is its public key followed by its signature.
+fn proof_signature(signer: &SignerWithSig) -> Vec<u8> {
+    match (&signer.signer.pub_key, &signer.signature) {
+        (PublicKey::MlDsa65(pub_key), Signature::MlDsa65(signature)) => {
+            [pub_key.as_slice(), signature.as_slice()].concat()
+        }
+        (_, signature) => signature.as_ref().to_vec(),
     }
 }
 
@@ -132,12 +143,19 @@ impl From<CommandType> for Token {
     }
 }
 
+/// The address of a signer in the gateway: the address of an ECDSA key, and the last 20 bytes
+/// of the keccak256 hash of an encoded ML-DSA-65 public key.
 pub fn evm_address(pub_key: &PublicKey) -> Result<Address, Report<Error>> {
     match pub_key {
         PublicKey::Ecdsa(pub_key) => VerifyingKey::from_sec1_bytes(pub_key)
             .map(|v| public_key_to_address(&v))
             .change_context(Error::InvalidPublicKey),
-        _ => Err(Error::InvalidPublicKey).attach_printable("expect ECDSA public key"),
+        PublicKey::MlDsa65(pub_key) => Ok(Address::from_slice(
+            &Keccak256::digest(pub_key.as_slice())[12..],
+        )),
+        PublicKey::Ed25519(_) => {
+            Err(Error::InvalidPublicKey).attach_printable("expect ECDSA or ML-DSA-65 public key")
+        }
     }
 }
 
