@@ -235,8 +235,11 @@ A double underscore separates the levels of a nested field (`AMPD_BROADCAST__CHA
 `[broadcast]`); single underscores are part of a field name. Environment variables override the config file.
 
 **Note on required fields:** Sections that are completely omitted get sensible defaults. However, if you
-include a section (e.g. `[broadcast]`), all fields within it are required. See the full config reference
-above or `ampd/src/tests/config_template.toml` for a complete example with all fields.
+include a section (e.g. `[broadcast]`), all fields within it are required. The same holds when you set a field
+of a section through environment variables (e.g. `AMPD_BROADCAST__CHAIN_ID`): all fields of that section must
+then be set, either in the config file or by environment variables. Otherwise ampd logs the error and exits.
+See the full config reference above or `ampd/src/tests/config_template.toml` for a complete example with all
+fields.
 
 ### Handler Configuration
 

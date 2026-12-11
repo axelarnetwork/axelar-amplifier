@@ -162,10 +162,7 @@ fn init_config_with_defaults(
         info!(file_count = files.len(), env_vars = ?env_keys, "loading config");
     }
 
-    Ok(parse_config(files)
-        .change_context(Error::LoadConfig)
-        .inspect_err(|report| error!(err = LoggableError::from(report).as_value(), "{report}"))
-        .unwrap_or_default())
+    parse_config(files).change_context(Error::LoadConfig)
 }
 
 fn find_config_files(
@@ -421,6 +418,16 @@ mod tests {
     }
 
     #[test]
+    fn init_config_fails_instead_of_falling_back_to_default_on_invalid_config() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("ampd.toml");
+        // a section with only some of its fields, as AMPD_BROADCAST__CHAIN_ID gives without a file
+        fs::write(&path, "[broadcast]\nchain_id = 'some-chain'\n").unwrap();
+
+        assert!(init_config(&[path]).is_err());
+    }
+
+    #[test]
     fn init_config_propagates_user_path_resolution_errors() {
         let dir = TempDir::new().unwrap();
         let missing = dir.path().join("nope.toml");
@@ -458,6 +465,19 @@ mod tests {
         let missing = dir.path().join("nope.toml");
 
         assert!(init_config_or_exit(&[missing], &Output::Json).is_err());
+    }
+
+    #[traced_test]
+    #[test]
+    fn init_config_or_exit_logs_invalid_config() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("ampd.toml");
+        fs::write(&path, "[broadcast]\nchain_id = 'some-chain'\n").unwrap();
+
+        assert!(init_config_or_exit(&[path], &Output::Json).is_err());
+        assert!(logs_contain(
+            "missing field `tx_fetch_interval` for key `broadcast`"
+        ));
     }
 
     #[traced_test]
