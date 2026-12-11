@@ -425,8 +425,8 @@ which can be overridden by passing `--state [path]`.
 Ensure tofnd is running and reachable, and your ampd config is ready (see above).
 
 ```bash
-# ampd (mount config and state dir, expose gRPC port for handlers)
-docker run -p 9090:9090 \
+# ampd (mount config and state dir, bind gRPC port to loopback for handlers)
+docker run -p 127.0.0.1:9090:9090 \
   -v ~/.ampd:/home/axelard/.ampd \
   axelarnet/axelar-ampd:<version>
 
@@ -438,6 +438,8 @@ docker run \
   -e AMPD_EVM_HANDLER_FINALIZATION=RPCFinalizedBlock \
   axelarnet/axelar-ampd-evm-handler:<version>
 ```
+
+> **Security:** Neither `ampd`'s gRPC API nor `tofnd` has caller authentication. Keep both bound to `127.0.0.1` or an isolated private Docker network—never publish them on `0.0.0.0` or a public interface.
 
 Networking requirements:
 - **ampd** must be able to reach tofnd (default `:50051`) and the Axelar node (JSON-RPC `:26657`, gRPC `:9090`)
