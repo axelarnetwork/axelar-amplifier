@@ -233,6 +233,8 @@ This can be overridden by passing `--config [path]`. Config values can also be s
 environment variables with the `AMPD_` prefix (e.g. `AMPD_TM_JSONRPC`, `AMPD_BROADCAST__CHAIN_ID`).
 A double underscore separates the levels of a nested field (`AMPD_BROADCAST__CHAIN_ID` sets `chain_id` in
 `[broadcast]`); single underscores are part of a field name. Environment variables override the config file.
+When a variable sets a field and others set something below it (e.g. `AMPD_TM_JSONRPC` and `AMPD_TM_JSONRPC__X`), the
+field wins and the others are ignored with a warning.
 
 **Note on required fields:** Sections that are completely omitted get sensible defaults. However, if you
 include a section (e.g. `[broadcast]`), all fields within it are required. The same holds when you set a field

@@ -4,13 +4,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use ::config::{Config as cfg, Environment, File, FileFormat, FileSourceFile};
+use ::config::{Config as cfg, File, FileFormat, FileSourceFile};
 use ampd::commands::{
     bond_verifier, claim_stake, daemon, deregister_chain_support, register_chain_support,
     register_public_key, send_tokens, set_rewards_proxy, unbond_verifier, verifier_address,
     SubCommand,
 };
 use ampd::config::Config;
+use ampd::env_source::Environment;
 use ampd::Error;
 use axelar_wasm_std::FnExt;
 use clap::{Parser, ValueEnum};
@@ -215,11 +216,7 @@ fn parse_config(
 ) -> error_stack::Result<Config, ConfigError> {
     cfg::builder()
         .add_source(files)
-        .add_source(
-            Environment::with_prefix(clap::crate_name!())
-                .prefix_separator("_")
-                .separator("__"),
-        )
+        .add_source(Environment::with_prefix(clap::crate_name!()))
         .build()?
         .try_deserialize::<Config>()
         .map_err(Report::from)

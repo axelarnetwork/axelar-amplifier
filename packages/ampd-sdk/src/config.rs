@@ -59,11 +59,7 @@ pub enum Error {
 /// # fn main() -> Result<(), Box<dyn Error>> {
 /// let config = cfg::Config::builder()
 ///     .add_source(cfg::File::with_name("custom_config.toml").required(false))
-///     .add_source(
-///         cfg::Environment::with_prefix("MY_HANDLER")
-///             .prefix_separator("_")
-///             .separator("__"),
-///     )
+///     .add_source(ampd::env_source::Environment::with_prefix("MY_HANDLER"))
 ///     .build()?;
 /// let config = Config::try_from(config);
 /// # Ok(())
@@ -146,11 +142,9 @@ impl<T> ConfigBuilder<T> {
     /// Single underscores are part of a field name.
     pub fn add_env_source(self, prefix: &str) -> Self {
         Self {
-            inner: self.inner.add_source(
-                cfg::Environment::with_prefix(prefix)
-                    .prefix_separator("_")
-                    .separator("__"),
-            ),
+            inner: self
+                .inner
+                .add_source(ampd::env_source::Environment::with_prefix(prefix)),
             _phantom: self._phantom,
         }
     }

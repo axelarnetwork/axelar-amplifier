@@ -10,6 +10,7 @@ pub mod config;
 #[cfg(not(feature = "config"))]
 mod config;
 mod cosmos;
+pub mod env_source;
 pub mod event_sub;
 mod grpc;
 pub mod json_rpc;
