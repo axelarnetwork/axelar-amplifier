@@ -43,7 +43,7 @@ fn default_rpc_timeout() -> Duration {
 }
 
 /// Accepts the headers either as a map (config file) or as a single
-/// `name=value[,name=value...]` string (environment variable, which cannot express a map).
+/// `name=value[,name=value...]` string (the `AMPD_SUI_HANDLER_RPC_HEADERS` environment variable).
 /// Names and values are trimmed; values may not contain commas.
 ///
 /// Errors identify a malformed pair by its position only: the pairs carry credentials

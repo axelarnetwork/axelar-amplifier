@@ -4,13 +4,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use ::config::{Config as cfg, Environment, File, FileFormat, FileSourceFile};
+use ::config::{Config as cfg, File, FileFormat, FileSourceFile};
 use ampd::commands::{
     bond_verifier, claim_stake, daemon, deregister_chain_support, register_chain_support,
     register_public_key, send_tokens, set_rewards_proxy, unbond_verifier, verifier_address,
     SubCommand,
 };
 use ampd::config::Config;
+use ampd::env_source::Environment;
 use ampd::Error;
 use axelar_wasm_std::FnExt;
 use clap::{Parser, ValueEnum};
@@ -162,10 +163,7 @@ fn init_config_with_defaults(
         info!(file_count = files.len(), env_vars = ?env_keys, "loading config");
     }
 
-    Ok(parse_config(files)
-        .change_context(Error::LoadConfig)
-        .inspect_err(|report| error!(err = LoggableError::from(report).as_value(), "{report}"))
-        .unwrap_or_default())
+    parse_config(files).change_context(Error::LoadConfig)
 }
 
 fn find_config_files(
@@ -417,6 +415,16 @@ mod tests {
     }
 
     #[test]
+    fn init_config_fails_instead_of_falling_back_to_default_on_invalid_config() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("ampd.toml");
+        // a section with only some of its fields, as AMPD_BROADCAST__CHAIN_ID gives without a file
+        fs::write(&path, "[broadcast]\nchain_id = 'some-chain'\n").unwrap();
+
+        assert!(init_config(&[path]).is_err());
+    }
+
+    #[test]
     fn init_config_propagates_user_path_resolution_errors() {
         let dir = TempDir::new().unwrap();
         let missing = dir.path().join("nope.toml");
@@ -458,10 +466,56 @@ mod tests {
 
     #[traced_test]
     #[test]
+    fn init_config_or_exit_logs_invalid_config() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("ampd.toml");
+        fs::write(&path, "[broadcast]\nchain_id = 'some-chain'\n").unwrap();
+
+        assert!(init_config_or_exit(&[path], &Output::Json).is_err());
+        assert!(logs_contain(
+            "missing field `tx_fetch_interval` for key `broadcast`"
+        ));
+    }
+
+    #[traced_test]
+    #[test]
     fn init_config_or_exit_returns_config_on_valid_path() {
         let dir = TempDir::new().unwrap();
         let path = make_file(&dir, "ampd.toml");
 
         assert!(init_config_or_exit(&[path], &Output::Text).is_ok());
+    }
+
+    #[test]
+    fn parse_config_sets_nested_fields_from_env() {
+        let template =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tests/config_template.toml");
+
+        // other tests parse configs concurrently, so only set fields that are valid on their own
+        temp_env::with_vars(
+            [
+                ("AMPD_TM_GRPC_TIMEOUT", Some("7s")),
+                ("AMPD_EVENT_SUB__BLOCK_PROCESSING_BUFFER", Some("7")),
+                ("AMPD_MONITORING_SERVER__ENABLED", Some("true")),
+                (
+                    "AMPD_MONITORING_SERVER__BIND_ADDRESS",
+                    Some("127.0.0.1:4000"),
+                ),
+            ],
+            || {
+                let config = parse_config(vec![File::from(template.clone())]).unwrap();
+
+                assert_eq!(config.tm_grpc_timeout, std::time::Duration::from_secs(7));
+                assert_eq!(config.event_sub.block_processing_buffer, 7);
+                assert!(matches!(
+                    config.monitoring_server,
+                    ampd::monitoring::Config::Enabled { bind_address, .. }
+                        if bind_address.to_string() == "127.0.0.1:4000"
+                ));
+                // fields not set in the environment keep the value of the file
+                assert_eq!(config.tm_jsonrpc.as_str(), "http://localhost:26657/");
+                assert_eq!(config.broadcast.chain_id.as_str(), "axelar-dojo-1");
+            },
+        );
     }
 }
