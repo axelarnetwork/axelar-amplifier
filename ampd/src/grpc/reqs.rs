@@ -107,6 +107,7 @@ fn validate_key_id(key_id: KeyId) -> Result<(KeyIdString, tofnd::Algorithm), Err
     let algorithm = match algorithm.try_into() {
         Ok(Algorithm::Ecdsa) => tofnd::Algorithm::Ecdsa,
         Ok(Algorithm::Ed25519) => tofnd::Algorithm::Ed25519,
+        Ok(Algorithm::MlDsa65) => tofnd::Algorithm::MlDsa65,
         Ok(Algorithm::Unspecified) | Err(_) => {
             bail!(Error::InvalidCryptoAlgorithm(algorithm));
         }

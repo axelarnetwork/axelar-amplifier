@@ -9,6 +9,7 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
 use crate::ed25519::{ed25519_verify, ED25519_SIGNATURE_LEN};
+use crate::mldsa65::{self, mldsa65_verify, MLDSA65_SIGNATURE_LEN};
 use crate::secp256k1::ecdsa_verify;
 use crate::ContractError;
 
@@ -19,6 +20,7 @@ const ECDSA_COMPRESSED_PUBKEY_LEN: usize = 33;
 pub enum KeyType {
     Ecdsa,
     Ed25519,
+    MlDsa65,
 }
 
 #[cw_serde]
@@ -27,6 +29,7 @@ pub enum Signature {
     Ecdsa(NonRecoverable),
     EcdsaRecoverable(Recoverable),
     Ed25519(HexBinary),
+    MlDsa65(HexBinary),
 }
 
 #[cw_serde]
@@ -124,6 +127,9 @@ pub enum PublicKey {
 
     #[serde(deserialize_with = "deserialize_ed25519_key")]
     Ed25519(HexBinary),
+
+    #[serde(deserialize_with = "deserialize_mldsa65_key")]
+    MlDsa65(HexBinary),
 }
 
 fn deserialize_ecdsa_key<'de, D>(deserializer: D) -> Result<HexBinary, D::Error>
@@ -146,6 +152,16 @@ where
     Ok(pk)
 }
 
+fn deserialize_mldsa65_key<'de, D>(deserializer: D) -> Result<HexBinary, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let pk: HexBinary = Deserialize::deserialize(deserializer)?;
+    PublicKey::try_from((KeyType::MlDsa65, pk.clone()))
+        .map_err(|e| Error::custom(format!("failed to deserialize public key: {}", e)))?;
+    Ok(pk)
+}
+
 pub trait KeyTyped {
     fn matches_type<T>(&self, other: &T) -> bool
     where
@@ -162,6 +178,7 @@ impl KeyTyped for PublicKey {
         match self {
             PublicKey::Ecdsa(_) => KeyType::Ecdsa,
             PublicKey::Ed25519(_) => KeyType::Ed25519,
+            PublicKey::MlDsa65(_) => KeyType::MlDsa65,
         }
     }
 }
@@ -171,6 +188,7 @@ impl KeyTyped for Signature {
         match self {
             Signature::Ecdsa(_) | Signature::EcdsaRecoverable(_) => KeyType::Ecdsa,
             Signature::Ed25519(_) => KeyType::Ed25519,
+            Signature::MlDsa65(_) => KeyType::MlDsa65,
         }
     }
 }
@@ -188,6 +206,7 @@ impl Signature {
         let res = match self.key_type() {
             KeyType::Ecdsa => ecdsa_verify(msg.as_ref(), self.as_ref(), pub_key.as_ref()),
             KeyType::Ed25519 => ed25519_verify(msg.as_ref(), self.as_ref(), pub_key.as_ref()),
+            KeyType::MlDsa65 => mldsa65_verify(msg.as_ref(), self.as_ref(), pub_key.as_ref()),
         }?;
 
         if !res {
@@ -255,6 +274,12 @@ fn validate_and_normalize_public_key(
         .change_context(ContractError::InvalidPublicKey)?
         .to_bytes()
         .into()),
+        // Every byte string of the right length decodes to an ML-DSA-65 key (FIPS 204 `pkDecode`
+        // has no invalid encodings), and decoding is a bijection, so the encoding is already normal.
+        KeyType::MlDsa65 => {
+            mldsa65::check_public_key_format(pub_key.as_slice())?;
+            Ok(pub_key)
+        }
     }
 }
 
@@ -267,6 +292,7 @@ impl TryFrom<(KeyType, HexBinary)> for PublicKey {
         match key_type {
             KeyType::Ecdsa => Ok(PublicKey::Ecdsa(pub_key)),
             KeyType::Ed25519 => Ok(PublicKey::Ed25519(pub_key)),
+            KeyType::MlDsa65 => Ok(PublicKey::MlDsa65(pub_key)),
         }
     }
 }
@@ -279,6 +305,7 @@ impl TryFrom<(KeyType, HexBinary)> for Signature {
             (KeyType::Ecdsa, Recoverable::LEN) => Ok(Signature::EcdsaRecoverable(Recoverable(sig))),
             (KeyType::Ecdsa, NonRecoverable::LEN) => Ok(Signature::Ecdsa(NonRecoverable(sig))),
             (KeyType::Ed25519, ED25519_SIGNATURE_LEN) => Ok(Signature::Ed25519(sig)),
+            (KeyType::MlDsa65, MLDSA65_SIGNATURE_LEN) => Ok(Signature::MlDsa65(sig)),
             (_, _) => Err(ContractError::InvalidSignatureFormat {
                 reason: format!(
                     "could not find a match for key type {} and signature length {}",
@@ -295,6 +322,7 @@ impl AsRef<[u8]> for PublicKey {
         match self {
             PublicKey::Ecdsa(pk) => pk.as_ref(),
             PublicKey::Ed25519(pk) => pk.as_ref(),
+            PublicKey::MlDsa65(pk) => pk.as_ref(),
         }
     }
 }
@@ -305,6 +333,7 @@ impl AsRef<[u8]> for Signature {
             Signature::Ecdsa(sig) => sig.as_ref(),
             Signature::EcdsaRecoverable(sig) => sig.as_ref(),
             Signature::Ed25519(sig) => sig.as_ref(),
+            Signature::MlDsa65(sig) => sig.as_ref(),
         }
     }
 }
@@ -314,6 +343,7 @@ impl From<PublicKey> for HexBinary {
         match original {
             PublicKey::Ecdsa(key) => key,
             PublicKey::Ed25519(key) => key,
+            PublicKey::MlDsa65(key) => key,
         }
     }
 }
@@ -628,5 +658,168 @@ mod ed25519_tests {
             ContractError,
             ContractError::SignatureVerificationFailed { .. }
         );
+    }
+}
+
+#[cfg(test)]
+mod mldsa65_tests {
+    use axelar_wasm_std::assert_err_contains;
+    use cosmwasm_std::HexBinary;
+    use cw_storage_plus::PrimaryKey;
+
+    use super::{KeyType, PublicKey};
+    use crate::key::Signature;
+    use crate::mldsa65::{MLDSA65_PUBLIC_KEY_LEN, MLDSA65_SIGNATURE_LEN};
+    use crate::test::common::{ed25519_test_data, mldsa65_test_data};
+    use crate::types::MsgToSign;
+    use crate::ContractError;
+
+    #[test]
+    fn key_type_serde_names() {
+        // the names of the existing key types must not change, stored configs depend on them
+        assert_eq!(serde_json::to_string(&KeyType::Ecdsa).unwrap(), "\"ecdsa\"");
+        assert_eq!(
+            serde_json::to_string(&KeyType::Ed25519).unwrap(),
+            "\"ed25519\""
+        );
+        assert_eq!(
+            serde_json::to_string(&KeyType::MlDsa65).unwrap(),
+            "\"ml_dsa65\""
+        );
+        assert_eq!(
+            serde_json::from_str::<KeyType>("\"ml_dsa65\"").unwrap(),
+            KeyType::MlDsa65
+        );
+    }
+
+    #[test]
+    fn key_type_storage_keys_unchanged() {
+        // public keys are stored under (verifier, key type), keyed by the discriminant
+        let key_bytes = |key_type: KeyType| key_type.joined_key();
+        assert_eq!(key_bytes(KeyType::Ecdsa), vec![0]);
+        assert_eq!(key_bytes(KeyType::Ed25519), vec![1]);
+        assert_eq!(key_bytes(KeyType::MlDsa65), vec![2]);
+    }
+
+    #[test]
+    fn stored_keys_and_signatures_of_existing_types_deserialize_unchanged() {
+        let ed25519_key = ed25519_test_data::pub_key();
+        let json = format!("{{\"ed25519\":\"{}\"}}", ed25519_key.to_hex());
+        assert_eq!(
+            serde_json::from_str::<PublicKey>(&json).unwrap(),
+            PublicKey::Ed25519(ed25519_key)
+        );
+
+        let ed25519_sig = ed25519_test_data::signature();
+        let json = format!("{{\"ed25519\":\"{}\"}}", ed25519_sig.to_hex());
+        assert_eq!(
+            serde_json::from_str::<Signature>(&json).unwrap(),
+            Signature::Ed25519(ed25519_sig)
+        );
+    }
+
+    #[test]
+    fn serialize_mldsa65_key_and_signature() {
+        let key = PublicKey::try_from((KeyType::MlDsa65, mldsa65_test_data::pub_key())).unwrap();
+        let json = serde_json::to_string(&key).unwrap();
+        assert_eq!(
+            json,
+            format!(
+                "{{\"ml_dsa65\":\"{}\"}}",
+                mldsa65_test_data::pub_key().to_hex()
+            )
+        );
+        assert_eq!(serde_json::from_str::<PublicKey>(&json).unwrap(), key);
+
+        let sig = Signature::try_from((KeyType::MlDsa65, mldsa65_test_data::signature())).unwrap();
+        let json = serde_json::to_string(&sig).unwrap();
+        assert_eq!(serde_json::from_str::<Signature>(&json).unwrap(), sig);
+    }
+
+    #[test]
+    fn deserialize_mldsa65_key_fails_with_wrong_length() {
+        let key = PublicKey::MlDsa65(HexBinary::from(vec![0; MLDSA65_PUBLIC_KEY_LEN - 1]));
+
+        let serialized = serde_json::to_string(&key).unwrap();
+        assert!(serde_json::from_str::<PublicKey>(&serialized).is_err());
+    }
+
+    #[test]
+    fn test_try_from_hexbinary_to_mldsa65_public_key() {
+        let hex = mldsa65_test_data::pub_key();
+        let pub_key = PublicKey::try_from((KeyType::MlDsa65, hex.clone())).unwrap();
+        assert_eq!(HexBinary::from(pub_key), hex);
+    }
+
+    #[test]
+    fn test_try_from_hexbinary_to_mldsa65_public_key_fails() {
+        // an ed25519 key is not an ml-dsa-65 key
+        assert_eq!(
+            *PublicKey::try_from((KeyType::MlDsa65, ed25519_test_data::pub_key()))
+                .unwrap_err()
+                .current_context(),
+            ContractError::InvalidPublicKey
+        );
+    }
+
+    #[test]
+    fn test_try_from_hexbinary_to_signature() {
+        let hex = mldsa65_test_data::signature();
+        let signature = Signature::try_from((KeyType::MlDsa65, hex.clone())).unwrap();
+        assert_eq!(signature.as_ref(), hex.as_ref());
+    }
+
+    #[test]
+    fn test_try_from_hexbinary_to_signature_fails() {
+        let hex = HexBinary::from(vec![0; MLDSA65_SIGNATURE_LEN + 1]);
+        assert_eq!(
+            Signature::try_from((KeyType::MlDsa65, hex)).unwrap_err(),
+            ContractError::InvalidSignatureFormat {
+                reason: "could not find a match for key type MlDsa65 and signature length 3310"
+                    .into()
+            }
+        );
+
+        // a signature of another key type does not pass as an ml-dsa-65 signature
+        assert!(Signature::try_from((KeyType::MlDsa65, ed25519_test_data::signature())).is_err());
+    }
+
+    #[test]
+    fn test_verify_signature() {
+        let signature =
+            Signature::try_from((KeyType::MlDsa65, mldsa65_test_data::signature())).unwrap();
+        let message = MsgToSign::from(mldsa65_test_data::message());
+        let public_key =
+            PublicKey::try_from((KeyType::MlDsa65, mldsa65_test_data::pub_key())).unwrap();
+        let result = signature.verify(message, &public_key);
+        assert!(result.is_ok(), "{:?}", result)
+    }
+
+    #[test]
+    fn test_verify_signature_invalid_signature() {
+        let mut sig = mldsa65_test_data::signature().to_vec();
+        sig[100] ^= 1;
+
+        let signature = Signature::try_from((KeyType::MlDsa65, HexBinary::from(sig))).unwrap();
+        let message = MsgToSign::from(mldsa65_test_data::message());
+        let public_key =
+            PublicKey::try_from((KeyType::MlDsa65, mldsa65_test_data::pub_key())).unwrap();
+        let result = signature.verify(message, &public_key);
+        assert_err_contains!(
+            result,
+            ContractError,
+            ContractError::SignatureVerificationFailed { .. }
+        );
+    }
+
+    #[test]
+    fn test_verify_signature_key_type_mismatch() {
+        let signature =
+            Signature::try_from((KeyType::MlDsa65, mldsa65_test_data::signature())).unwrap();
+        let message = MsgToSign::from(mldsa65_test_data::message());
+        let public_key =
+            PublicKey::try_from((KeyType::Ed25519, ed25519_test_data::pub_key())).unwrap();
+        let result = signature.verify(message, &public_key);
+        assert_err_contains!(result, ContractError, ContractError::KeyTypeMismatch);
     }
 }

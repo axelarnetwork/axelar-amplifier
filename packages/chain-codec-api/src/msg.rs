@@ -1,6 +1,7 @@
 use axelar_wasm_std::hash::Hash;
 use cosmwasm_schema::{cw_serde, QueryResponses};
 use cosmwasm_std::HexBinary;
+use multisig::key::KeyType;
 use multisig::msg::SignerWithSig;
 use multisig::verifier_set::VerifierSet;
 use multisig_prover_api::payload::Payload;
@@ -38,6 +39,15 @@ pub enum QueryMsg {
     /// Not erroring is interpreted as a successful validation.
     #[returns(cosmwasm_std::Empty)]
     ValidateAddress { address: String },
+    /// This query must error if the external gateway cannot verify signatures of the given key type,
+    /// i.e. if a proof signed with keys of this type cannot be encoded for the chain.
+    /// Not erroring is interpreted as support.
+    ///
+    /// The multisig-prover asks this when it is instantiated, or migrated to another chain codec,
+    /// with a key type that was added after this query (`ml_dsa65`). Chain codecs deployed before
+    /// this query existed don't answer it, so they reject such key types too.
+    #[returns(cosmwasm_std::Empty)]
+    ValidateKeyType { key_type: KeyType },
     /// This query returns a digest for identifying the payload. This is what gets signed by the verifiers.
     /// It's called by the multisig-prover contract during proof construction.
     #[returns(HexBinary)]

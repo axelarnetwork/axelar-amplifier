@@ -135,6 +135,114 @@ pub mod ed25519_test_data {
     }
 }
 
+pub mod mldsa65_test_data {
+    use ml_dsa::{Keypair, MlDsa65, Seed, Signer, SigningKey};
+    use router_api::cosmos_addr;
+    use serde::Deserialize;
+    use sha3::{Digest, Keccak256};
+
+    use super::*;
+
+    /// Known-answer vector shared with axelar-core (x/multisig/exported/testdata) and tofn,
+    /// made with Go's crypto/mldsa: deterministic, pure ML-DSA-65, empty context.
+    pub struct GoVector {
+        pub seed: HexBinary,
+        pub message: HexBinary,
+        pub pub_key: HexBinary,
+        pub signature: HexBinary,
+    }
+
+    #[derive(Deserialize)]
+    struct RawGoVector {
+        seed: String,
+        payload_hash: String,
+        public_key: String,
+        signature: String,
+    }
+
+    pub fn go_vector() -> GoVector {
+        let raw: RawGoVector =
+            serde_json::from_str(include_str!("../testdata/mldsa65_vector.json")).unwrap();
+
+        GoVector {
+            seed: HexBinary::from_hex(&raw.seed).unwrap(),
+            message: HexBinary::from_hex(&raw.payload_hash).unwrap(),
+            pub_key: HexBinary::from_hex(&raw.public_key).unwrap(),
+            signature: HexBinary::from_hex(&raw.signature).unwrap(),
+        }
+    }
+
+    /// `ML-DSA.KeyGen_internal` on a 32-byte seed, as tofnd and Go's crypto/mldsa do.
+    pub fn signing_key(seed: &HexBinary) -> SigningKey<MlDsa65> {
+        SigningKey::<MlDsa65>::from_seed(&Seed::try_from(seed.as_slice()).unwrap())
+    }
+
+    pub fn encoded_pub_key(signing_key: &SigningKey<MlDsa65>) -> HexBinary {
+        signing_key.verifying_key().encode().to_vec().into()
+    }
+
+    /// Deterministic pure ML-DSA-65 signature with an empty context, as tofnd signs.
+    pub fn sign(signing_key: &SigningKey<MlDsa65>, msg: &[u8]) -> HexBinary {
+        signing_key.try_sign(msg).unwrap().encode().to_vec().into()
+    }
+
+    pub fn new(address: Addr, signing_key: SigningKey<MlDsa65>) -> TestSigner {
+        let address_hash = Keccak256::digest(address.as_bytes());
+
+        TestSigner {
+            address,
+            pub_key: encoded_pub_key(&signing_key),
+            signature: sign(&signing_key, message().as_slice()),
+            signed_address: sign(&signing_key, address_hash.as_slice()),
+        }
+    }
+
+    fn test_signing_key() -> SigningKey<MlDsa65> {
+        signing_key(
+            &HexBinary::from_hex(
+                "45e67eaf446e6c26eb3a2b55b64339ecf3a4d1d03180bee20eb5afdd23fa644f",
+            )
+            .unwrap(),
+        )
+    }
+
+    pub fn pub_key() -> HexBinary {
+        encoded_pub_key(&test_signing_key())
+    }
+
+    /// Signature of [message] by the key of [pub_key]
+    pub fn signature() -> HexBinary {
+        sign(&test_signing_key(), message().as_slice())
+    }
+
+    /// The same message the ECDSA and Ed25519 test data sign
+    pub fn message() -> HexBinary {
+        HexBinary::from_hex("fa0609efd1dfeedfdcc8ba51520fae2d5176b7621d2560f071e801b0817e1537")
+            .unwrap()
+    }
+
+    pub fn signers() -> Vec<TestSigner> {
+        let addresses = vec![
+            cosmos_addr!("signer1"),
+            cosmos_addr!("signer2"),
+            cosmos_addr!("signer3"),
+        ]
+        .into_iter();
+        let signing_keys = vec![
+            "0002735b006b54c6f73c23f3bb0331ce930baed3afe7a56629129efc54652101",
+            "1f33707db21df35e138c071766c0bbdd5430869980f97ec9a90afbf0d8700d11",
+            "1064549e232c591f916533b36df33e6ab9a491103912ace1e3b8b9d51b155666",
+        ]
+        .into_iter()
+        .map(|hex| signing_key(&HexBinary::from_hex(hex).unwrap()));
+
+        addresses
+            .zip(signing_keys)
+            .map(|(address, signing_key)| new(address, signing_key))
+            .collect()
+    }
+}
+
 #[allow(clippy::arithmetic_side_effects)]
 pub fn build_verifier_set(key_type: KeyType, signers: &[TestSigner]) -> VerifierSet {
     let mut total_weight = Uint128::zero();

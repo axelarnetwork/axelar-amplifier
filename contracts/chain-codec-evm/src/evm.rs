@@ -18,6 +18,9 @@ use sha3::{Digest, Keccak256};
 
 const PREFIX: &str = "\x19Ethereum Signed Message:\n96";
 
+/// The key types whose signatures the evm gateway verifies.
+pub const SUPPORTED_KEY_TYPES: &[multisig::key::KeyType] = &[multisig::key::KeyType::Ecdsa];
+
 #[inline]
 pub fn validate_address(address: &str) -> Result<(), axelar_wasm_std::address::Error> {
     axelar_wasm_std::address::validate_address(address, &AddressFormat::Eip55)

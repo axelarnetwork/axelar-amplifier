@@ -456,6 +456,7 @@ mod test {
                 let pub_key = match key_type {
                     KeyType::Ecdsa => PublicKey::Ecdsa(signer.pub_key),
                     KeyType::Ed25519 => PublicKey::Ed25519(signer.pub_key),
+                    KeyType::MlDsa65 => PublicKey::MlDsa65(signer.pub_key),
                 };
 
                 match client.register_public_key(pub_key, signer.signed_address) {

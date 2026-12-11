@@ -63,6 +63,7 @@ impl TryFrom<&ContractsResponse> for ContractsAddresses {
 pub enum KeyAlgorithm {
     Ecdsa,
     Ed25519,
+    MlDsa65,
 }
 
 pub struct Key {
@@ -75,6 +76,7 @@ impl From<Key> for KeyId {
         let algorithm = match key.algorithm {
             KeyAlgorithm::Ecdsa => ampd_proto::Algorithm::Ecdsa,
             KeyAlgorithm::Ed25519 => ampd_proto::Algorithm::Ed25519,
+            KeyAlgorithm::MlDsa65 => ampd_proto::Algorithm::MlDsa65,
         };
 
         KeyId {

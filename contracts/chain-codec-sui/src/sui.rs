@@ -13,6 +13,9 @@ use multisig::verifier_set::VerifierSet;
 use sha3::{Digest, Keccak256};
 use sui_gateway::{CommandType, ExecuteData, Message, MessageToSign, Proof, WeightedSigners};
 
+/// The key types whose signatures the sui gateway verifies.
+pub const SUPPORTED_KEY_TYPES: &[multisig::key::KeyType] = &[multisig::key::KeyType::Ecdsa];
+
 #[inline]
 pub fn validate_address(address: &str) -> Result<(), axelar_wasm_std::address::Error> {
     axelar_wasm_std::address::validate_address(address, &AddressFormat::Sui)
