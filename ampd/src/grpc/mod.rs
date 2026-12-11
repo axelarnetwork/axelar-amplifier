@@ -1,5 +1,3 @@
-use std::fmt;
-use std::fmt::Debug;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
@@ -25,7 +23,6 @@ use tracing::{info, instrument};
 use typed_builder::TypedBuilder;
 use valuable::Valuable;
 
-use crate::types::debug::REDACTED_VALUE;
 use crate::types::TMAddress;
 use crate::{broadcast, cosmos, event_sub, monitoring, tofnd};
 
@@ -42,7 +39,7 @@ pub enum Error {
     ServerTaskInterrupted,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct Config {
     /// IP address on which the gRPC server will listen
     pub ip_addr: IpAddr,
@@ -79,21 +76,6 @@ impl Default for Config {
             request_timeout: Duration::from_secs(30),
             blockchain_service: blockchain_service::Config::default(),
         }
-    }
-}
-
-impl Debug for Config {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Config")
-            .field("ip_addr", &REDACTED_VALUE)
-            .field("port", &REDACTED_VALUE)
-            .field("global_concurrency_limit", &self.global_concurrency_limit)
-            .field(
-                "concurrency_limit_per_connection",
-                &self.concurrency_limit_per_connection,
-            )
-            .field("request_timeout", &self.request_timeout)
-            .finish()
     }
 }
 
@@ -205,5 +187,21 @@ impl Server {
                 Ok(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    #[test]
+    fn config_debug_does_not_redact_address() {
+        let debug = format!("{:?}", Config::default());
+        assert!(debug.contains("127.0.0.1"), "expected ip_addr in {debug}");
+        assert!(debug.contains("9090"), "expected port in {debug}");
+        assert!(
+            !debug.contains("redacted"),
+            "did not expect redacted placeholder in {debug}"
+        );
     }
 }
