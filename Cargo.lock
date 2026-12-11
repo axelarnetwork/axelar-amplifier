@@ -1901,6 +1901,7 @@ dependencies = [
  "hex",
  "itertools 0.14.0",
  "k256",
+ "ml-dsa",
  "multisig",
  "prost 0.12.6",
  "router-api",
