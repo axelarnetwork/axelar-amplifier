@@ -2,7 +2,7 @@ use std::fmt;
 
 use cosmwasm_std::HexBinary;
 use ed25519_dalek::PUBLIC_KEY_LENGTH;
-use error_stack::{self, Report, ResultExt};
+use error_stack::{self, bail, Report, ResultExt};
 use thiserror::Error;
 
 pub type CosmosPublicKey = cosmrs::crypto::PublicKey;
@@ -17,10 +17,34 @@ pub enum Error {
     InvalidRawBytes,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Copy)]
+/// Byte length of a raw FIPS 204 ML-DSA-65 public key.
+pub const ML_DSA_65_PUBLIC_KEY_LENGTH: usize = 1952;
+
+/// Byte length of a raw FIPS 204 ML-DSA-65 signature.
+pub const ML_DSA_65_SIGNATURE_LENGTH: usize = 3309;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PublicKey {
     Secp256k1(k256::ecdsa::VerifyingKey),
     Ed25519(ed25519_dalek::VerifyingKey),
+    MlDsa65(MlDsa65PublicKey),
+}
+
+/// A raw FIPS 204 ML-DSA-65 public key (`pkEncode`). Every byte string of the right length is a
+/// valid encoding, so only the length is checked.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MlDsa65PublicKey(Box<[u8; ML_DSA_65_PUBLIC_KEY_LENGTH]>);
+
+impl MlDsa65PublicKey {
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
+
+impl fmt::Debug for MlDsa65PublicKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "MlDsa65PublicKey({})", hex::encode(self.as_bytes()))
+    }
 }
 
 impl PublicKey {
@@ -41,10 +65,18 @@ impl PublicKey {
         ))
     }
 
-    pub fn to_bytes(self) -> Vec<u8> {
+    pub fn new_ml_dsa_65(bytes: impl AsRef<[u8]>) -> Result<Self> {
+        let bytes = <[u8; ML_DSA_65_PUBLIC_KEY_LENGTH]>::try_from(bytes.as_ref())
+            .change_context(Error::InvalidRawBytes)?;
+
+        Ok(PublicKey::MlDsa65(MlDsa65PublicKey(Box::new(bytes))))
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
         match self {
             PublicKey::Secp256k1(key) => key.to_sec1_bytes().to_vec(),
             PublicKey::Ed25519(key) => key.to_bytes().to_vec(),
+            PublicKey::MlDsa65(key) => key.as_bytes().to_vec(),
         }
     }
 }
@@ -62,6 +94,9 @@ impl fmt::Display for PublicKey {
             PublicKey::Ed25519(key) => {
                 write!(f, "ed25519: {}", HexBinary::from(key.to_bytes()).to_hex())
             }
+            PublicKey::MlDsa65(key) => {
+                write!(f, "ml-dsa-65: {}", hex::encode(key.as_bytes()))
+            }
         }
     }
 }
@@ -73,6 +108,7 @@ impl TryFrom<&multisig::key::PublicKey> for PublicKey {
         match key {
             multisig::key::PublicKey::Ecdsa(key) => Self::new_secp256k1(key),
             multisig::key::PublicKey::Ed25519(key) => Self::new_ed25519(key),
+            multisig::key::PublicKey::MlDsa65(key) => Self::new_ml_dsa_65(key),
         }
     }
 }
@@ -96,6 +132,7 @@ impl TryFrom<&PublicKey> for CosmosPublicKey {
             )
             .expect("must be valid ed25519 key")
             .into()),
+            PublicKey::MlDsa65(_) => bail!(Error::UnsupportedConversionForCosmosKey(key.clone())),
         }
     }
 }
@@ -187,5 +224,52 @@ mod tests {
         let public_key = PublicKey::new_ed25519(bytes).unwrap();
         let cosmos_public_key: CosmosPublicKey = public_key.try_into().unwrap();
         assert_eq!(cosmos_public_key.to_bytes(), bytes.to_vec());
+    }
+
+    #[test]
+    fn new_ml_dsa_65() {
+        let bytes: Vec<u8> = (0..=u8::MAX)
+            .cycle()
+            .take(ML_DSA_65_PUBLIC_KEY_LENGTH)
+            .collect();
+        let public_key = PublicKey::new_ml_dsa_65(&bytes).unwrap();
+        assert_eq!(public_key.to_bytes(), bytes);
+
+        assert_err_contains!(
+            PublicKey::new_ml_dsa_65(&bytes[1..]),
+            Error,
+            Error::InvalidRawBytes,
+        );
+        let mut too_long = bytes.clone();
+        too_long.push(0);
+        assert_err_contains!(
+            PublicKey::new_ml_dsa_65(too_long),
+            Error,
+            Error::InvalidRawBytes,
+        );
+    }
+
+    #[test]
+    fn ml_dsa_65_from_multisig_public_key() {
+        let bytes = vec![7u8; ML_DSA_65_PUBLIC_KEY_LENGTH];
+        let multisig_key = multisig::key::PublicKey::try_from((
+            multisig::key::KeyType::MlDsa65,
+            HexBinary::from(bytes.clone()),
+        ))
+        .unwrap();
+
+        let public_key = PublicKey::try_from(multisig_key).unwrap();
+        assert_eq!(public_key, PublicKey::new_ml_dsa_65(&bytes).unwrap());
+        assert!(public_key.to_string().starts_with("ml-dsa-65: 0707"));
+    }
+
+    #[test]
+    fn ml_dsa_65_is_not_a_cosmos_public_key() {
+        let public_key = PublicKey::new_ml_dsa_65([0u8; ML_DSA_65_PUBLIC_KEY_LENGTH]).unwrap();
+        assert_err_contains!(
+            CosmosPublicKey::try_from(public_key),
+            Error,
+            Error::UnsupportedConversionForCosmosKey(_),
+        );
     }
 }

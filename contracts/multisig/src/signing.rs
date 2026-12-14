@@ -98,7 +98,9 @@ mod tests {
 
     use super::*;
     use crate::key::KeyType;
-    use crate::test::common::{build_verifier_set, ecdsa_test_data, ed25519_test_data};
+    use crate::test::common::{
+        build_verifier_set, ecdsa_test_data, ed25519_test_data, mldsa65_test_data,
+    };
 
     pub struct TestConfig {
         pub verifier_set: VerifierSet,
@@ -177,9 +179,44 @@ mod tests {
         }
     }
 
+    fn mldsa65_setup() -> TestConfig {
+        let signers = mldsa65_test_data::signers();
+
+        let verifier_set_id = "subkey".to_string();
+        let key_type = KeyType::MlDsa65;
+        let verifier_set = build_verifier_set(key_type, &signers);
+
+        let message: MsgToSign = mldsa65_test_data::message().into();
+        let expires_at = 12345;
+        let session = SigningSession::new(
+            Uint64::one(),
+            verifier_set_id,
+            chain_name!("mock-chain"),
+            message.clone(),
+            expires_at,
+        );
+
+        let signatures: HashMap<String, Signature> = signers
+            .iter()
+            .map(|signer| {
+                (
+                    signer.address.clone().into_string(),
+                    Signature::try_from((key_type, signer.signature.clone())).unwrap(),
+                )
+            })
+            .collect();
+
+        TestConfig {
+            verifier_set,
+            session,
+            signatures,
+            key_type,
+        }
+    }
+
     #[test]
     fn correct_session_state() {
-        for config in [ecdsa_setup(), ed25519_setup()] {
+        for config in [ecdsa_setup(), ed25519_setup(), mldsa65_setup()] {
             let mut session = config.session;
             let verifier_set = config.verifier_set;
             let signatures = config.signatures;
@@ -200,7 +237,7 @@ mod tests {
 
     #[test]
     fn success_validation() {
-        for config in [ecdsa_setup(), ed25519_setup()] {
+        for config in [ecdsa_setup(), ed25519_setup(), mldsa65_setup()] {
             let session = config.session;
             let verifier_set = config.verifier_set;
             let signer = Addr::unchecked(config.signatures.keys().next().unwrap());
@@ -217,7 +254,7 @@ mod tests {
 
     #[test]
     fn success_validation_expiry_not_reached() {
-        for config in [ecdsa_setup(), ed25519_setup()] {
+        for config in [ecdsa_setup(), ed25519_setup(), mldsa65_setup()] {
             let session = config.session;
             let verifier_set = config.verifier_set;
             let signer = Addr::unchecked(config.signatures.keys().next().unwrap());
@@ -242,7 +279,7 @@ mod tests {
 
     #[test]
     fn signing_session_closed_validation() {
-        for config in [ecdsa_setup(), ed25519_setup()] {
+        for config in [ecdsa_setup(), ed25519_setup(), mldsa65_setup()] {
             let session = config.session;
             let verifier_set = config.verifier_set;
             let signer = Addr::unchecked(config.signatures.keys().next().unwrap());
@@ -268,7 +305,7 @@ mod tests {
 
     #[test]
     fn invalid_signature_validation() {
-        for config in [ecdsa_setup(), ed25519_setup()] {
+        for config in [ecdsa_setup(), ed25519_setup(), mldsa65_setup()] {
             let session = config.session;
             let verifier_set = config.verifier_set;
             let signer = Addr::unchecked(config.signatures.keys().next().unwrap());
@@ -279,13 +316,13 @@ mod tests {
                 .pub_key;
 
             let sig_bytes = match config.key_type {
-                KeyType::Ecdsa =>   "a58c9543b9df54578ec45838948e19afb1c6e4c86b34d9899b10b44e619ea74e19b457611e41a047030ed233af437d7ecff84de97cb6b3c13d73d22874e03511",
-                KeyType::Ed25519 => "1fe264eb7258d48d8feedea4d237ccb20157fbe5eb412bc971d758d072b036a99b06d20853c1f23cdf82085917e08dda2fcfbb5d4d7ee17d74e4988ae81d0308",
+                KeyType::Ecdsa =>   HexBinary::from_hex("a58c9543b9df54578ec45838948e19afb1c6e4c86b34d9899b10b44e619ea74e19b457611e41a047030ed233af437d7ecff84de97cb6b3c13d73d22874e03511").unwrap(),
+                KeyType::Ed25519 => HexBinary::from_hex("1fe264eb7258d48d8feedea4d237ccb20157fbe5eb412bc971d758d072b036a99b06d20853c1f23cdf82085917e08dda2fcfbb5d4d7ee17d74e4988ae81d0308").unwrap(),
+                // signed by the key of the Go vector, which is not a signer of the session
+                KeyType::MlDsa65 => mldsa65_test_data::go_vector().signature,
             };
 
-            let invalid_sig: Signature = (config.key_type, HexBinary::from_hex(sig_bytes).unwrap())
-                .try_into()
-                .unwrap();
+            let invalid_sig: Signature = (config.key_type, sig_bytes).try_into().unwrap();
 
             let result = validate_session_signature(&session, &signer, &invalid_sig, pub_key, 0);
 
@@ -301,7 +338,7 @@ mod tests {
 
     #[test]
     fn signer_not_a_participant_validation() {
-        for config in [ecdsa_setup(), ed25519_setup()] {
+        for config in [ecdsa_setup(), ed25519_setup(), mldsa65_setup()] {
             let session = config.session;
             let verifier_set = config.verifier_set;
             let invalid_participant = cosmos_addr!("not_a_participant");

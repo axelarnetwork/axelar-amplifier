@@ -78,6 +78,10 @@ fn to_pub_key(pk: &PublicKey) -> Option<solana_axelar_std::PublicKey> {
             error!("Ed25519 public keys are not supported on Solana");
             None
         }
+        PublicKey::MlDsa65(_) => {
+            error!("ML-DSA-65 public keys are not supported on Solana");
+            None
+        }
     }
 }
 

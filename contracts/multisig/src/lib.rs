@@ -17,6 +17,8 @@ mod secp256k1;
 #[cfg(feature = "ed25519")]
 mod ed25519;
 
+mod mldsa65;
+
 #[cfg(any(test, feature = "test"))]
 pub mod test;
 

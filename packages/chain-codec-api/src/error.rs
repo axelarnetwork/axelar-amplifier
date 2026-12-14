@@ -1,5 +1,6 @@
 use axelar_wasm_std::IntoContractError;
 use cosmwasm_std::StdError;
+use multisig::key::KeyType;
 use thiserror::Error;
 
 /// The shared error type for the chain-codec implementations in this repository.
@@ -23,4 +24,7 @@ pub enum Error {
 
     #[error("failed to serialize data for the external gateway")]
     SerializeData,
+
+    #[error("the external gateway does not support signatures of key type {0}")]
+    UnsupportedKeyType(KeyType),
 }

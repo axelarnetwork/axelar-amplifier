@@ -51,6 +51,11 @@ pub fn query(_deps: Deps, _env: Env, msg: QueryMsg) -> Result<Binary, ContractEr
 
             to_json_binary(&Empty {})?
         }
+        QueryMsg::ValidateKeyType { key_type } => {
+            chain_codec_api::validate_key_type(key_type, crate::solana::SUPPORTED_KEY_TYPES)?;
+
+            to_json_binary(&Empty {})?
+        }
         QueryMsg::PayloadDigest {
             domain_separator,
             verifier_set,
@@ -85,5 +90,34 @@ mod tests {
         let contract_version = cw2::get_contract_version(deps.as_mut().storage).unwrap();
         assert_eq!(contract_version.contract, CONTRACT_NAME);
         assert_eq!(contract_version.version, CONTRACT_VERSION);
+    }
+}
+
+#[cfg(test)]
+mod key_type_tests {
+    use chain_codec_api::msg::QueryMsg;
+    use cosmwasm_std::testing::{mock_dependencies, mock_env};
+    use multisig::key::KeyType;
+
+    use super::query;
+
+    #[test]
+    fn validate_key_type_accepts_only_what_the_gateway_verifies() {
+        let deps = mock_dependencies();
+        let validate = |key_type| {
+            query(
+                deps.as_ref(),
+                mock_env(),
+                QueryMsg::ValidateKeyType { key_type },
+            )
+        };
+
+        assert!(validate(KeyType::Ecdsa).is_ok());
+        for key_type in [KeyType::Ed25519, KeyType::MlDsa65] {
+            assert!(validate(key_type)
+                .unwrap_err()
+                .to_string()
+                .contains("does not support signatures of key type"));
+        }
     }
 }

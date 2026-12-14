@@ -182,11 +182,37 @@ fn make_verifier_set(
         .change_context(ContractError::FailedToBuildVerifierSet)?,
     );
 
-    Ok(VerifierSet::new(
+    let verifier_set = VerifierSet::new(
         participants_with_pubkeys,
         snapshot.quorum.into(),
         env.block.height,
-    ))
+    );
+    ensure_verifier_set_fits_in_storage(&verifier_set)?;
+
+    Ok(verifier_set)
+}
+
+/// The largest value CosmWasm stores under one key (`MAX_LENGTH_DB_VALUE` of cosmwasm-vm).
+const MAX_STORAGE_VALUE_LEN: usize = 128 * 1024;
+
+/// A verifier set is stored as one value, here and in the multisig contract. With ML-DSA-65 public
+/// keys (1952 bytes, hex-encoded) that limit is reached at about 30 signers, so fail with a clear
+/// error rather than in the VM's storage write.
+fn ensure_verifier_set_fits_in_storage(verifier_set: &VerifierSet) -> Result<(), ContractError> {
+    let len = cosmwasm_std::to_json_vec(verifier_set)
+        .map_err(ContractError::from)?
+        .len();
+
+    if len > MAX_STORAGE_VALUE_LEN {
+        return Err(ContractError::VerifierSetTooLarge {
+            signers: verifier_set.signers.len(),
+            len,
+            max_len: MAX_STORAGE_VALUE_LEN,
+        }
+        .into());
+    }
+
+    Ok(())
 }
 
 fn next_verifier_set(
@@ -589,5 +615,38 @@ mod tests {
             notify_signing_session: false,
             expect_full_message_payloads: false,
         }
+    }
+
+    fn ml_dsa_65_verifier_set(signers: u8) -> multisig::verifier_set::VerifierSet {
+        let participants = (0..signers)
+            .map(|i| {
+                (
+                    axelar_wasm_std::Participant {
+                        address: cosmwasm_std::testing::MockApi::default()
+                            .addr_make(&format!("verifier{i}")),
+                        weight: cosmwasm_std::Uint128::one().try_into().unwrap(),
+                    },
+                    multisig::key::PublicKey::try_from((
+                        multisig::key::KeyType::MlDsa65,
+                        cosmwasm_std::HexBinary::from(vec![i; 1952]),
+                    ))
+                    .unwrap(),
+                )
+            })
+            .collect();
+
+        multisig::verifier_set::VerifierSet::new(participants, u128::from(signers).into(), 1)
+    }
+
+    #[test]
+    fn ml_dsa_65_verifier_set_must_fit_in_one_storage_value() {
+        assert!(super::ensure_verifier_set_fits_in_storage(&ml_dsa_65_verifier_set(25)).is_ok());
+
+        let err =
+            super::ensure_verifier_set_fits_in_storage(&ml_dsa_65_verifier_set(32)).unwrap_err();
+        assert!(matches!(
+            err.current_context(),
+            crate::error::ContractError::VerifierSetTooLarge { signers: 32, .. }
+        ));
     }
 }

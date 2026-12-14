@@ -11,6 +11,9 @@ use sha3::{Digest, Keccak256};
 use stellar::{Message, Messages, Proof, WeightedSigners};
 use stellar_xdr::curr::{Limits, ScVal, WriteXdr};
 
+/// The key types whose signatures the stellar gateway verifies.
+pub const SUPPORTED_KEY_TYPES: &[multisig::key::KeyType] = &[multisig::key::KeyType::Ed25519];
+
 #[inline]
 pub fn validate_address(address: &str) -> Result<(), axelar_wasm_std::address::Error> {
     axelar_wasm_std::address::validate_address(address, &AddressFormat::Stellar)

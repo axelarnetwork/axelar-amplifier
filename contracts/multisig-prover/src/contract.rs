@@ -3,6 +3,7 @@ use axelar_wasm_std::{address, permission_control};
 use cosmwasm_std::entry_point;
 use cosmwasm_std::{to_json_binary, Binary, Deps, DepsMut, Env, MessageInfo, Reply, Response};
 use error_stack::ResultExt;
+use multisig::key::KeyType;
 use multisig_prover_api::msg::{ExecuteMsg, InstantiateMsg, QueryMsg};
 
 use crate::error::ContractError;
@@ -51,6 +52,7 @@ pub fn instantiate(
         notify_signing_session: msg.notify_signing_session,
         expect_full_message_payloads: msg.expect_full_message_payloads,
     };
+    ensure_chain_codec_supports_key_type(deps.as_ref(), &config.chain_codec, config.key_type)?;
     CONFIG.save(deps.storage, &config)?;
 
     permission_control::set_admin(
@@ -63,6 +65,32 @@ pub fn instantiate(
     )?;
 
     Ok(Response::default())
+}
+
+/// Asks the chain codec whether the chain's gateway can verify signatures of `key_type`.
+///
+/// Only key types added after the chain codec's `ValidateKeyType` query are checked (`ml_dsa65`):
+/// no gateway could verify them before, and chain codecs deployed before the query, which don't
+/// answer it, keep working for the key types they were made for.
+pub(crate) fn ensure_chain_codec_supports_key_type(
+    deps: Deps,
+    chain_codec: &cosmwasm_std::Addr,
+    key_type: KeyType,
+) -> error_stack::Result<(), ContractError> {
+    match key_type {
+        KeyType::Ecdsa | KeyType::Ed25519 => Ok(()),
+        KeyType::MlDsa65 => {
+            let client: chain_codec_api::Client =
+                client::ContractClient::new(deps.querier, chain_codec).into();
+            client
+                .validate_key_type(key_type)
+                .map(|_| ())
+                .change_context(ContractError::UnsupportedKeyType {
+                    key_type,
+                    chain_codec: chain_codec.clone(),
+                })
+        }
+    }
 }
 
 #[cfg_attr(not(feature = "library"), entry_point)]
@@ -1033,6 +1061,160 @@ mod tests {
         assert_eq!(
             permission_control::sender_role(deps.as_ref().storage, &cosmos_addr!(ADMIN)).unwrap(),
             Permission::NoPrivilege.into()
+        );
+    }
+
+    fn instantiate_msg(key_type: KeyType) -> InstantiateMsg {
+        InstantiateMsg {
+            admin_address: cosmos_addr!(ADMIN).to_string(),
+            governance_address: cosmos_addr!(GOVERNANCE).to_string(),
+            gateway_address: cosmos_addr!(GATEWAY_ADDRESS).to_string(),
+            multisig_address: cosmos_addr!(MULTISIG_ADDRESS).to_string(),
+            coordinator_address: cosmos_addr!(COORDINATOR_ADDRESS).to_string(),
+            service_registry_address: cosmos_addr!(SERVICE_REGISTRY_ADDRESS).to_string(),
+            voting_verifier_address: cosmos_addr!(VOTING_VERIFIER_ADDRESS).to_string(),
+            chain_codec_address: cosmos_addr!(CHAIN_CODEC_ADDRESS).to_string(),
+            signing_threshold: test_data::threshold(),
+            service_name: SERVICE_NAME.to_string(),
+            chain_name: "ganache-0".to_string(),
+            verifier_set_diff_threshold: 0,
+            key_type,
+            domain_separator: [0; 32],
+            notify_signing_session: false,
+            expect_full_message_payloads: false,
+        }
+    }
+
+    fn instantiate_with_key_type(
+        deps: DepsMut,
+        key_type: KeyType,
+    ) -> Result<Response, axelar_wasm_std::error::ContractError> {
+        instantiate(
+            deps,
+            mock_env(),
+            message_info(&cosmos_addr!(ADMIN), &[]),
+            instantiate_msg(key_type),
+        )
+    }
+
+    /// A chain codec that answers ValidateKeyType for every key type, like one whose gateway verifies ML-DSA-65
+    fn accepting_chain_codec(msg: &cosmwasm_std::WasmQuery) -> Option<cosmwasm_std::QuerierResult> {
+        match msg {
+            cosmwasm_std::WasmQuery::Smart { contract_addr, msg }
+                if *contract_addr == cosmos_addr!(CHAIN_CODEC_ADDRESS).to_string() =>
+            {
+                match from_json::<chain_codec_api::msg::QueryMsg>(msg).unwrap() {
+                    chain_codec_api::msg::QueryMsg::ValidateKeyType { .. } => Some(
+                        Ok(cosmwasm_std::ContractResult::Ok(
+                            to_json_binary(&Empty {}).unwrap(),
+                        ))
+                        .into(),
+                    ),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn instantiate_with_ml_dsa_65_fails_when_chain_codec_does_not_support_it() {
+        let mut deps = mock_dependencies();
+        deps.querier.update_wasm(mock_querier_handler(
+            test_data::operators(),
+            VerificationStatus::SucceededOnSourceChain,
+        ));
+
+        let err = instantiate_with_key_type(deps.as_mut(), KeyType::MlDsa65).unwrap_err();
+        assert!(err.to_string().contains(
+            &ContractError::UnsupportedKeyType {
+                key_type: KeyType::MlDsa65,
+                chain_codec: cosmos_addr!(CHAIN_CODEC_ADDRESS),
+            }
+            .to_string()
+        ));
+        assert!(CONFIG.may_load(deps.as_ref().storage).unwrap().is_none());
+    }
+
+    #[test]
+    fn instantiate_with_ml_dsa_65_fails_when_chain_codec_predates_the_query() {
+        let mut deps = mock_dependencies();
+        // a chain codec that does not know the ValidateKeyType query
+        deps.querier.update_wasm(|_| {
+            Ok(cosmwasm_std::ContractResult::Err(
+                "Error parsing into type chain_codec_api::msg::QueryMsg: unknown variant `validate_key_type`".to_string(),
+            ))
+            .into()
+        });
+
+        let err = instantiate_with_key_type(deps.as_mut(), KeyType::MlDsa65).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("does not support key type MlDsa65"));
+    }
+
+    #[test]
+    fn instantiate_with_ml_dsa_65_succeeds_when_chain_codec_supports_it() {
+        let mut deps = mock_dependencies();
+        deps.querier
+            .update_wasm(|msg| accepting_chain_codec(msg).unwrap());
+
+        instantiate_with_key_type(deps.as_mut(), KeyType::MlDsa65).unwrap();
+        assert_eq!(
+            CONFIG.load(deps.as_ref().storage).unwrap().key_type,
+            KeyType::MlDsa65
+        );
+    }
+
+    #[test]
+    fn instantiate_with_existing_key_types_does_not_query_chain_codec() {
+        for key_type in [KeyType::Ecdsa, KeyType::Ed25519] {
+            let mut deps = mock_dependencies();
+            // chain codecs deployed before ValidateKeyType keep working
+            deps.querier
+                .update_wasm(|_| panic!("the chain codec must not be queried"));
+
+            instantiate_with_key_type(deps.as_mut(), key_type).unwrap();
+        }
+    }
+
+    #[test]
+    fn migrate_to_chain_codec_without_ml_dsa_65_support_fails() {
+        let mut deps = mock_dependencies();
+        deps.querier
+            .update_wasm(|msg| accepting_chain_codec(msg).unwrap());
+        instantiate_with_key_type(deps.as_mut(), KeyType::MlDsa65).unwrap();
+
+        // the new chain codec rejects ML-DSA-65
+        deps.querier.update_wasm(mock_querier_handler(
+            test_data::operators(),
+            VerificationStatus::SucceededOnSourceChain,
+        ));
+        let new_chain_codec_address = cosmos_addr!(CHAIN_CODEC_ADDRESS).to_string();
+        CONFIG
+            .update(
+                deps.as_mut().storage,
+                |mut config| -> Result<_, ContractError> {
+                    config.chain_codec = cosmos_addr!("old_chain_codec");
+                    Ok(config)
+                },
+            )
+            .unwrap();
+
+        let err = migrate(
+            deps.as_mut(),
+            mock_env(),
+            MigrateMsg {
+                chain_codec_address: Some(new_chain_codec_address),
+            },
+        )
+        .unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("does not support key type MlDsa65"));
+        assert_eq!(
+            CONFIG.load(deps.as_ref().storage).unwrap().chain_codec,
+            cosmos_addr!("old_chain_codec")
         );
     }
 }

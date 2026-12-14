@@ -137,6 +137,7 @@ impl EventHandler for Handler {
                 let key_type = match pub_key {
                     PublicKey::Secp256k1(_) => KeyAlgorithm::Ecdsa,
                     PublicKey::Ed25519(_) => KeyAlgorithm::Ed25519,
+                    PublicKey::MlDsa65(_) => KeyAlgorithm::MlDsa65,
                 };
 
                 let data = <nonempty::Vec<u8>>::try_from(msg.as_ref().to_vec())
@@ -187,5 +188,80 @@ impl EventHandler for Handler {
             }],
             false,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ampd::types::ML_DSA_65_SIGNATURE_LENGTH;
+    use ampd_sdk::grpc::client::test_utils::MockHandlerTaskClient;
+    use axelar_wasm_std::chain_name;
+
+    use super::*;
+
+    const ML_DSA_65_PUB_KEY: [u8; 1952] = [7; 1952];
+
+    #[test]
+    fn deserialize_ml_dsa_65_public_keys() {
+        let verifier = TMAddress::random("axelar");
+        let json = serde_json::json!({
+            verifier.to_string(): { "ml_dsa65": hex::encode(ML_DSA_65_PUB_KEY) }
+        });
+
+        let keys = deserialize_public_keys(json).unwrap();
+        assert_eq!(
+            keys.get(&verifier).unwrap(),
+            &PublicKey::new_ml_dsa_65(ML_DSA_65_PUB_KEY).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn signs_ml_dsa_65_session_with_ml_dsa_65_key() {
+        let verifier = TMAddress::random("axelar");
+        let handler = Handler::builder()
+            .verifier(verifier.clone())
+            .multisig(TMAddress::random("axelar"))
+            .chain(chain_name!("ethereum"))
+            .build();
+
+        let event = SigningStartedEvent {
+            session_id: 5,
+            pub_keys: HashMap::from([(
+                verifier.clone(),
+                PublicKey::new_ml_dsa_65(ML_DSA_65_PUB_KEY).unwrap(),
+            )]),
+            msg: MsgToSign::from(HexBinary::from([1u8; 32].as_slice())),
+            expires_at: 100,
+            chain: chain_name!("ethereum"),
+        };
+
+        let mut client = MockHandlerTaskClient::new();
+        client.expect_latest_block_height().returning(|| Ok(10));
+        client
+            .expect_sign()
+            .withf(|key, msg| {
+                matches!(
+                    key,
+                    Some(Key {
+                        algorithm: KeyAlgorithm::MlDsa65,
+                        ..
+                    })
+                ) && msg.as_ref() == [1u8; 32].as_slice()
+            })
+            .returning(|_, _| Ok(vec![9u8; ML_DSA_65_SIGNATURE_LENGTH].try_into().unwrap()));
+
+        let msgs = handler.handle(event, &mut client).await.unwrap();
+        assert_eq!(msgs.len(), 1);
+
+        let msg = MsgExecuteContract::from_any(msgs.first().unwrap()).unwrap();
+        let ExecuteMsg::SubmitSignature {
+            session_id,
+            signature,
+        } = serde_json::from_slice(&msg.msg).unwrap()
+        else {
+            panic!("expected a submit signature msg");
+        };
+        assert_eq!(session_id, Uint64::from(5u64));
+        assert_eq!(signature.len(), ML_DSA_65_SIGNATURE_LENGTH);
     }
 }
