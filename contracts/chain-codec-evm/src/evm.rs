@@ -422,12 +422,13 @@ mod tests {
         assert_eq!(signers, expected_signers);
         assert_eq!(call.proof.signers.threshold, 2);
 
-        // each signature is the public key followed by the signature, sorted by signer address
+        // each signature is the algorithm byte, the public key and the signature, sorted by signer address
         assert_eq!(call.proof.signatures.len(), 2);
         let mut previous = Address::zero();
         for entry in &call.proof.signatures {
-            assert_eq!(entry.len(), 1952 + 3309);
-            let (pub_key, signature) = entry.split_at(1952);
+            assert_eq!(entry.len(), 1 + 1952 + 3309);
+            assert_eq!(entry[0], evm_gateway::ALGORITHM_ML_DSA_65);
+            let (pub_key, signature) = entry[1..].split_at(1952);
 
             let address = Address::from_slice(&Keccak256::digest(pub_key)[12..]);
             assert!(address > previous);

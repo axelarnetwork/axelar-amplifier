@@ -117,13 +117,21 @@ impl Proof {
     }
 }
 
-/// The entry of a signer in the proof's signatures. An ECDSA signer is recovered from its signature,
-/// but an ML-DSA-65 one cannot be, so its entry is its public key followed by its signature.
+/// The algorithm byte that starts an ML-DSA-65 entry in the proof's signatures: `ALGORITHM_ML_DSA_65`
+/// of tofnd and ampd, as `AxelarAmplifierGatewayMLDSA65` expects it.
+pub const ALGORITHM_ML_DSA_65: u8 = 2;
+
+/// The entry of a signer in the proof's signatures. An ECDSA entry is the 65-byte recoverable
+/// signature, as before. An ML-DSA-65 signer cannot be recovered from its signature, so its entry is
+/// the algorithm byte, its public key and its signature.
 fn proof_signature(signer: &SignerWithSig) -> Vec<u8> {
     match (&signer.signer.pub_key, &signer.signature) {
-        (PublicKey::MlDsa65(pub_key), Signature::MlDsa65(signature)) => {
-            [pub_key.as_slice(), signature.as_slice()].concat()
-        }
+        (PublicKey::MlDsa65(pub_key), Signature::MlDsa65(signature)) => [
+            &[ALGORITHM_ML_DSA_65],
+            pub_key.as_slice(),
+            signature.as_slice(),
+        ]
+        .concat(),
         (_, signature) => signature.as_ref().to_vec(),
     }
 }
