@@ -4,6 +4,8 @@
 
 [Full Changelog](https://github.com/axelarnetwork/axelar-amplifier/compare/ampd-v1.14.2..HEAD)
 
+- **Breaking:** `ampd` now fails to start (exits non-zero) on config parse or validation errors instead of silently falling back to `Config::default()`. Operators whose config files had unnoticed errors will need to fix them before upgrading [#1205](https://github.com/axelarnetwork/axelar-amplifier/pull/1205)
+
 ## [v1.14.2](https://github.com/axelarnetwork/axelar-amplifier/tree/ampd-v1.14.2) (2025-12-19)
 
 [Full Changelog](https://github.com/axelarnetwork/axelar-amplifier/compare/ampd-v1.14.1..ampd-v1.14.2)
