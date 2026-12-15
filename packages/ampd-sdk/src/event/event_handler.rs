@@ -65,11 +65,13 @@ impl SubscriptionParams {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Config {
     #[serde(with = "humantime_serde")]
     pub stream_timeout: Duration,
     #[serde(with = "humantime_serde")]
     pub retry_delay: Duration,
+    #[serde(deserialize_with = "serde_aux::field_attributes::deserialize_number_from_string")]
     pub retry_max_attempts: u64,
 }
 

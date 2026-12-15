@@ -59,7 +59,7 @@ pub enum Error {
 /// # fn main() -> Result<(), Box<dyn Error>> {
 /// let config = cfg::Config::builder()
 ///     .add_source(cfg::File::with_name("custom_config.toml").required(false))
-///     .add_source(cfg::Environment::with_prefix("MY_HANDLER"))
+///     .add_source(ampd::env_source::Environment::with_prefix("MY_HANDLER"))
 ///     .build()?;
 /// let config = Config::try_from(config);
 /// # Ok(())
@@ -136,9 +136,15 @@ impl<T> ConfigBuilder<T> {
     /// Adds an environment source with the given prefix to the config builder.
     /// For example, if the prefix is "AMPD_HANDLERS", the environment variable AMPD_HANDLERS_AMPD_URL
     /// will be used to set the ampd_url field in the config.
+    ///
+    /// A double underscore separates the levels of nested fields, so
+    /// AMPD_HANDLERS_MONITORING_SERVER__ENABLED sets monitoring_server.enabled.
+    /// Single underscores are part of a field name.
     pub fn add_env_source(self, prefix: &str) -> Self {
         Self {
-            inner: self.inner.add_source(cfg::Environment::with_prefix(prefix)),
+            inner: self
+                .inner
+                .add_source(ampd::env_source::Environment::with_prefix(prefix)),
             _phantom: self._phantom,
         }
     }
@@ -317,6 +323,58 @@ mod tests {
         assert_eq!(
             config.event_handler,
             event::event_handler::Config::default()
+        );
+    }
+
+    #[test]
+    fn config_loads_nested_fields_from_env_vars() {
+        let prefix = "MY_NESTED_HANDLER";
+
+        temp_env::with_vars(
+            vec![
+                (format!("{prefix}_CHAIN_NAME"), Some("some-chain")),
+                (format!("{prefix}_MONITORING_SERVER__ENABLED"), Some("true")),
+                (
+                    format!("{prefix}_MONITORING_SERVER__BIND_ADDRESS"),
+                    Some("127.0.0.1:4000"),
+                ),
+            ],
+            || {
+                let config = builder::<Config>().add_env_source(prefix).build().unwrap();
+
+                assert_eq!(
+                    config.chain_name,
+                    ChainName::from_str("some-chain").unwrap()
+                );
+                assert!(matches!(
+                    config.monitoring_server,
+                    monitoring::Config::Enabled { bind_address, .. }
+                        if bind_address.to_string() == "127.0.0.1:4000"
+                ));
+            },
+        );
+    }
+
+    #[test]
+    fn config_loads_partial_event_handler_config_from_env_vars() {
+        let prefix = "MY_RETRYING_HANDLER";
+
+        temp_env::with_vars(
+            vec![
+                (format!("{prefix}_CHAIN_NAME"), Some("some-chain")),
+                (format!("{prefix}_RETRY_MAX_ATTEMPTS"), Some("7")),
+            ],
+            || {
+                let config = builder::<Config>().add_env_source(prefix).build().unwrap();
+
+                assert_eq!(
+                    config.event_handler,
+                    event::event_handler::Config {
+                        retry_max_attempts: 7,
+                        ..Default::default()
+                    }
+                );
+            },
         );
     }
 }
