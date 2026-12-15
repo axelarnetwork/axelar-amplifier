@@ -172,7 +172,7 @@ mod tests {
     use ethers_core::types::Address;
     use ethers_core::types::Signature as EthersSignature;
     use evm_gateway::evm_address;
-    use evm_gateway::ApproveMessagesCall;
+    use evm_gateway::{ApproveMessagesCall, RotateSignersCall, WeightedSigners};
     use generic_array::GenericArray;
     use hex::FromHex;
     use itertools::Itertools;
@@ -422,25 +422,138 @@ mod tests {
         assert_eq!(signers, expected_signers);
         assert_eq!(call.proof.signers.threshold, 2);
 
-        // each signature is the algorithm byte, the public key and the signature, sorted by signer address
+        // ML-DSA-65 public keys are stored by the gateway after rotation, so each signature is the
+        // algorithm byte with the stored key flag, the signer address and the signature, sorted by
+        // signer address
         assert_eq!(call.proof.signatures.len(), 2);
         let mut previous = Address::zero();
         for entry in &call.proof.signatures {
-            assert_eq!(entry.len(), 1 + 1952 + 3309);
-            assert_eq!(entry[0], evm_gateway::ALGORITHM_ML_DSA_65);
-            let (pub_key, signature) = entry[1..].split_at(1952);
+            assert_eq!(entry.len(), 1 + 20 + 3309);
+            assert_eq!(
+                entry[0],
+                evm_gateway::ALGORITHM_ML_DSA_65 | evm_gateway::STORED_PUBLIC_KEY_FLAG
+            );
+            let (address, signature) = entry[1..].split_at(20);
 
-            let address = Address::from_slice(&Keccak256::digest(pub_key)[12..]);
+            let address = Address::from_slice(address);
             assert!(address > previous);
             previous = address;
 
+            let key = keys
+                .iter()
+                .find(|key| {
+                    Address::from_slice(&Keccak256::digest(key.verifying_key().encode())[12..])
+                        == address
+                })
+                .unwrap();
             let signature =
                 Signature::try_from((KeyType::MlDsa65, HexBinary::from(signature))).unwrap();
-            let pub_key = PublicKey::MlDsa65(HexBinary::from(pub_key));
+            let pub_key =
+                PublicKey::MlDsa65(HexBinary::from(key.verifying_key().encode().to_vec()));
             assert_ok!(signature.verify(digest, &pub_key));
         }
 
         goldie::assert!(execute_data.to_hex());
+    }
+
+    /// Signs `payload` with the first `n` ML-DSA-65 keys that are in `signing_set`.
+    fn ml_dsa_65_signatures(
+        keys: &[SigningKey<MlDsa65>],
+        signing_set: &VerifierSet,
+        payload: &Payload,
+        n: usize,
+    ) -> Vec<SignerWithSig> {
+        let digest = assert_ok!(payload_digest(&domain_separator(), signing_set, payload));
+
+        signing_set
+            .signers
+            .values()
+            .filter_map(|signer| {
+                let key = keys.iter().find(|key| {
+                    PublicKey::MlDsa65(HexBinary::from(key.verifying_key().encode().to_vec()))
+                        == signer.pub_key
+                })?;
+                let signature = key.try_sign(&digest).unwrap().encode().to_vec();
+
+                Some(signer.with_sig(
+                    Signature::try_from((KeyType::MlDsa65, HexBinary::from(signature))).unwrap(),
+                ))
+            })
+            .take(n)
+            .collect()
+    }
+
+    fn sorted_ml_dsa_65_keys(keys: &[SigningKey<MlDsa65>]) -> Vec<Vec<u8>> {
+        keys.iter()
+            .map(|key| key.verifying_key().encode().to_vec())
+            .sorted_by_key(|key| Address::from_slice(&Keccak256::digest(key)[12..]))
+            .collect()
+    }
+
+    #[test]
+    fn rotation_to_ml_dsa_65_signers_is_a_plain_rotation() {
+        let keys = ml_dsa_65_signing_keys(3);
+        let new_set = ml_dsa_65_verifier_set(&keys);
+        let payload = Payload::VerifierSet(new_set.clone());
+
+        // signed by the current ECDSA set; the new signers' keys are stored after the rotation
+        let execute_data = assert_ok!(encode_execute_data(
+            &domain_separator(),
+            &curr_verifier_set(),
+            vec![],
+            &payload
+        ));
+
+        let call = RotateSignersCall::decode(execute_data.as_slice()).unwrap();
+        assert_eq!(
+            call.new_signers,
+            WeightedSigners::try_from(&new_set).unwrap()
+        );
+    }
+
+    #[test]
+    fn rotation_between_ml_dsa_65_sets_uses_stored_key_entries() {
+        let keys = ml_dsa_65_signing_keys(4);
+        let signing_set = ml_dsa_65_verifier_set(&keys[..3]);
+        let new_set = ml_dsa_65_verifier_set(&keys[1..]);
+        let payload = Payload::VerifierSet(new_set.clone());
+
+        let execute_data = assert_ok!(encode_execute_data(
+            &domain_separator(),
+            &signing_set,
+            ml_dsa_65_signatures(&keys, &signing_set, &payload, 2),
+            &payload
+        ));
+
+        let call = RotateSignersCall::decode(execute_data.as_slice()).unwrap();
+        assert_eq!(
+            call.new_signers,
+            WeightedSigners::try_from(&new_set).unwrap()
+        );
+        assert!(call
+            .proof
+            .signatures
+            .iter()
+            .all(|entry| entry.len() == 1 + 20 + 3309
+                && entry[0]
+                    == evm_gateway::ALGORITHM_ML_DSA_65 | evm_gateway::STORED_PUBLIC_KEY_FLAG));
+    }
+
+    #[test]
+    fn stored_pub_keys_are_the_ml_dsa_65_keys_sorted_by_signer_address() {
+        let keys = ml_dsa_65_signing_keys(3);
+
+        assert_eq!(
+            evm_gateway::stored_pub_keys(&ml_dsa_65_verifier_set(&keys))
+                .unwrap()
+                .iter()
+                .map(|key| key.to_vec())
+                .collect::<Vec<_>>(),
+            sorted_ml_dsa_65_keys(&keys)
+        );
+        assert!(evm_gateway::stored_pub_keys(&curr_verifier_set())
+            .unwrap()
+            .is_empty());
     }
 
     fn signers_with_sigs<'a>(

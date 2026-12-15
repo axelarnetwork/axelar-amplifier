@@ -23,6 +23,15 @@ pub enum KeyType {
     MlDsa65,
 }
 
+impl KeyType {
+    pub fn stores_pub_keys(&self) -> bool {
+        match self {
+            KeyType::Ecdsa | KeyType::Ed25519 => false,
+            KeyType::MlDsa65 => true,
+        }
+    }
+}
+
 #[cw_serde]
 #[derive(PartialOrd, Ord, Eq)]
 pub enum Signature {
@@ -357,6 +366,13 @@ mod ecdsa_tests {
     use super::{KeyType, PublicKey};
     use crate::key::{validate_and_normalize_public_key, Signature};
     use crate::test::common::ecdsa_test_data;
+
+    #[test]
+    fn only_ml_dsa_65_public_keys_are_stored_by_gateways() {
+        assert!(!KeyType::Ecdsa.stores_pub_keys());
+        assert!(!KeyType::Ed25519.stores_pub_keys());
+        assert!(KeyType::MlDsa65.stores_pub_keys());
+    }
     use crate::types::MsgToSign;
     use crate::ContractError;
 
