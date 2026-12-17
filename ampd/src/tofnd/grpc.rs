@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use error_stack::{report, ResultExt};
-use mockall::automock;
 use report::{ErrorExt, LoggableError};
 use tonic::transport::Channel;
 use tracing::{error, instrument};
@@ -19,7 +18,7 @@ use crate::types::PublicKey;
 
 type Result<T> = error_stack::Result<T, Error>;
 
-#[automock]
+#[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait Multisig {
     async fn keygen(&self, key_uid: &str, algorithm: Algorithm) -> Result<PublicKey>;

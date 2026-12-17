@@ -3,7 +3,6 @@ use std::time::Duration;
 use error_stack::{Report, Result};
 use events::Event;
 use futures::{future, StreamExt, TryStreamExt};
-use mockall::automock;
 use report::LoggableError;
 use serde::{Deserialize, Serialize};
 use tendermint::block;
@@ -99,7 +98,7 @@ impl Default for Config {
     }
 }
 
-#[automock]
+#[cfg_attr(test, mockall::automock)]
 pub trait EventSub {
     fn subscribe(&self) -> impl Stream<Item = Result<Event, Error>> + Send + 'static;
 }
