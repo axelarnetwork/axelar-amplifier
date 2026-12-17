@@ -5,6 +5,7 @@
 [Full Changelog](https://github.com/axelarnetwork/axelar-amplifier/compare/ampd-v1.14.2..HEAD)
 
 - **Breaking:** `ampd` now fails to start (exits non-zero) on config parse or validation errors instead of silently falling back to `Config::default()`. Operators whose config files had unnoticed errors will need to fix them before upgrading [#1205](https://github.com/axelarnetwork/axelar-amplifier/pull/1205)
+- Removed custom `ampd::url::Url` and `Debug` redactions in favor of standard `url::Url`. Configured RPC/endpoint URLs (which may contain API keys or credentials) can appear in logs and error messages; treat `ampd` and handler logs as sensitive [#1205](https://github.com/axelarnetwork/axelar-amplifier/pull/1205)
 
 ## [v1.14.2](https://github.com/axelarnetwork/axelar-amplifier/tree/ampd-v1.14.2) (2025-12-19)
 

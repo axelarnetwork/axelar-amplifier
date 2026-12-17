@@ -2,8 +2,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-
-use crate::url::Url;
+use url::Url;
 
 mod grpc;
 
@@ -34,7 +33,6 @@ mod proto {
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Clone)]
 pub struct Config {
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     pub url: Url,
     pub party_uid: String,
     pub key_uid: String,
@@ -45,8 +43,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            url: Url::new_non_sensitive("http://localhost:50051/")
-                .expect("Url should be created validly"),
+            url: Url::parse("http://localhost:50051/").expect("Url should be created validly"),
             party_uid: "ampd".into(),
             key_uid: "axelar".into(),
             timeout: Duration::from_secs(3),

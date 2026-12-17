@@ -10,7 +10,6 @@ license = "MIT OR Apache-2.0"
 default = ["commands", "config"]
 commands = []
 config = []
-url = []
 test-utils = ["rand"]
 
 [dependencies]
@@ -77,7 +76,7 @@ tracing-core = { workspace = true }
 tracing-error = { workspace = true }
 tracing-subscriber = { workspace = true }
 typed-builder = { workspace = true }
-url = "2.3.1"
+url = { workspace = true }
 valuable = { version = "0.1.0", features = ["derive"] }
 valuable-serde = { version = "0.1.0", features = ["std"] }
 

@@ -1,6 +1,5 @@
 use std::mem::discriminant;
 
-use ampd::url::Url;
 use error_stack::Result;
 use report::ResultExt;
 use thiserror::Error;
@@ -9,6 +8,7 @@ use tokio::time::{timeout, Duration};
 use tokio_util::sync::CancellationToken;
 use tonic::transport;
 use tracing::{info, warn};
+use url::Url;
 
 use crate::future::{with_retry, RetryPolicy};
 
@@ -257,7 +257,7 @@ mod tests {
             }
         });
 
-        let pool_url = Url::new_sensitive(&server_url).unwrap();
+        let pool_url = Url::parse(&server_url).unwrap();
         let (pool, handle) = ConnectionPool::new(pool_url);
 
         (pool, handle)
@@ -275,8 +275,7 @@ mod tests {
 
     #[tokio::test]
     async fn connection_pool_should_remain_disconnected_with_wrong_url() {
-        let (pool, handle) =
-            ConnectionPool::new(Url::new_sensitive("https://localhost:1").unwrap());
+        let (pool, handle) = ConnectionPool::new(Url::parse("https://localhost:1").unwrap());
         let pool_task = tokio::spawn(async move { pool.run(CancellationToken::new()).await });
 
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -327,8 +326,7 @@ mod tests {
 
     #[tokio::test]
     async fn connection_pool_should_fail_after_max_retries() {
-        let (pool, handle) =
-            ConnectionPool::new(Url::new_sensitive("https://localhost:1").unwrap());
+        let (pool, handle) = ConnectionPool::new(Url::parse("https://localhost:1").unwrap());
         let pool_task = tokio::spawn(async move { pool.run(CancellationToken::new()).await });
 
         handle.message_sender.send(ConnectionFailed).await.unwrap();
@@ -344,8 +342,7 @@ mod tests {
 
     #[tokio::test]
     async fn connection_pool_should_handle_multiple_connection_failed_messages() {
-        let (pool, handle) =
-            ConnectionPool::new(Url::new_sensitive("https://localhost:1").unwrap());
+        let (pool, handle) = ConnectionPool::new(Url::parse("https://localhost:1").unwrap());
         let pool_task = tokio::spawn(async move { pool.run(CancellationToken::new()).await });
 
         tokio::time::sleep(Duration::from_millis(100)).await;

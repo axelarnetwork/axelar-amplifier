@@ -3,7 +3,6 @@ use std::str::FromStr;
 
 use ampd::monitoring;
 use ampd::monitoring::metrics::Msg;
-use ampd::url::Url;
 use async_trait::async_trait;
 use axelar_wasm_std::chain::ChainName;
 use error_stack::{report, ResultExt};
@@ -13,6 +12,7 @@ use stellar_rpc_client::GetTransactionResponse;
 use stellar_xdr::curr::{ContractEvent, Hash, TransactionMeta, TransactionResultResult};
 use thiserror::Error;
 use tracing::warn;
+use url::Url;
 
 #[derive(Error, Debug)]
 pub enum Error {
@@ -266,7 +266,7 @@ mod tests {
     fn create_mock_client() -> Client {
         let (monitoring_client, _) = test_utils::monitoring_client();
         Client::new(
-            Url::new_non_sensitive("http://localhost").unwrap(),
+            Url::parse("http://localhost").unwrap(),
             monitoring_client,
             "stellar".parse().unwrap(),
         )
@@ -639,7 +639,7 @@ mod tests {
         tx_hashes.insert(tx_hash2.clone());
 
         let client = Client::new(
-            Url::new_non_sensitive("http://invalid_link").unwrap(),
+            Url::parse("http://invalid_link").unwrap(),
             monitoring_client,
             ChainName::from_str("stellar").unwrap(),
         )
@@ -671,7 +671,7 @@ mod tests {
             "0000000000000000000000000000000000000000000000000000000000000000".to_string();
 
         let client = Client::new(
-            Url::new_non_sensitive("http://invalid_link").unwrap(),
+            Url::parse("http://invalid_link").unwrap(),
             monitoring_client,
             ChainName::from_str("stellar").unwrap(),
         )
