@@ -63,7 +63,9 @@ impl HandlerRuntime {
 
         start_shutdown_signal_monitor(token.clone());
         let monitoring_client =
-            start_monitoring_server(config.monitoring_server.to_owned(), token.clone());
+            start_monitoring_server(config.monitoring_server.to_owned(), token.clone())
+                .await
+                .change_context(Error::RuntimeStart)?;
         let mut grpc_client = start_connection_pool(config.ampd_url.to_owned(), token.clone());
         let contracts = grpc_client
             .contracts(config.chain_name.to_owned())
@@ -124,12 +126,11 @@ fn start_connection_pool(ampd_url: Url, token: CancellationToken) -> GrpcClient 
     GrpcClient::new(handle)
 }
 
-fn start_monitoring_server(
+async fn start_monitoring_server(
     config: monitoring::Config,
     token: CancellationToken,
-) -> monitoring::Client {
-    let (server, client) =
-        monitoring::Server::new(config).expect("failed to create monitoring server");
+) -> Result<monitoring::Client, monitoring::Error> {
+    let (server, client) = monitoring::Server::new_and_bind(config).await?;
 
     tokio::spawn(async move {
         let _ = server.run(token).await.inspect_err(|err| {
@@ -140,7 +141,7 @@ fn start_monitoring_server(
         });
     });
 
-    client
+    Ok(client)
 }
 
 fn start_shutdown_signal_monitor(token: CancellationToken) {
@@ -306,6 +307,53 @@ mod tests {
         let result = HandlerRuntime::start(&config, token).await;
         assert!(result.is_err(), "unexpected Ok result");
         assert!(logs_contain("connection pool shutting down"));
+    }
+
+    async fn taken_monitoring_address() -> (tokio::net::TcpListener, std::net::SocketAddrV4) {
+        let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let std::net::SocketAddr::V4(taken_addr) = taken.local_addr().unwrap() else {
+            panic!("expected an IPv4 address");
+        };
+        (taken, taken_addr)
+    }
+
+    // the bind error itself is logged by ampd's monitoring module and checked in its tests
+    #[tokio::test]
+    async fn runtime_should_start_without_monitoring_when_its_address_is_taken() {
+        let (_taken, taken_addr) = taken_monitoring_address().await;
+
+        let mut config = test_setup().await;
+        config.monitoring_server = monitoring::Config::Enabled {
+            bind_address: taken_addr,
+            channel_size: 1000,
+            fail_on_bind_error: false,
+        };
+
+        let result = HandlerRuntime::start(&config, CancellationToken::new()).await;
+
+        let runtime = result.expect("runtime should start without its monitoring server");
+        assert!(matches!(
+            runtime.monitoring_client.metrics(),
+            monitoring::metrics::Client::Disabled
+        ));
+    }
+
+    #[tokio::test]
+    async fn runtime_should_fail_to_start_when_monitoring_address_is_taken_and_required() {
+        let (_taken, taken_addr) = taken_monitoring_address().await;
+
+        let mut config = test_setup().await;
+        config.monitoring_server = monitoring::Config::Enabled {
+            bind_address: taken_addr,
+            channel_size: 1000,
+            fail_on_bind_error: true,
+        };
+
+        let result = HandlerRuntime::start(&config, CancellationToken::new()).await;
+
+        let err = result.expect_err("runtime must not start without its monitoring server");
+        assert!(matches!(err.current_context(), Error::RuntimeStart));
+        assert!(format!("{err:?}").contains(&taken_addr.to_string()));
     }
 
     #[tokio::test]

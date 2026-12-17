@@ -54,6 +54,7 @@ multisig = 'axelar1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqecnww6'
 enabled = false
 bind_address = '127.0.0.1:3000'
 channel_size = 1000
+fail_on_bind_error = true
 
 [event_sub]
 block_processing_buffer = 10

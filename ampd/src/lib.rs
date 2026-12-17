@@ -62,7 +62,9 @@ async fn prepare_app(cfg: Config) -> Result<App, Error> {
     } = cfg;
 
     let (monitoring_server, monitoring_client) =
-        monitoring::Server::new(monitoring_server).change_context(Error::Monitor)?;
+        monitoring::Server::new_and_bind(monitoring_server)
+            .await
+            .change_context(Error::Monitor)?;
 
     let tm_client = tm_client::TendermintClient::new(
         tendermint_rpc::HttpClient::new(tm_jsonrpc.as_str())
