@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use ampd::monitoring;
 use ampd::monitoring::metrics::Msg;
-use ampd::url::Url;
 use async_trait::async_trait;
 use axelar_wasm_std::chain::ChainName;
 use error_stack::{ensure, report, Report, ResultExt};
@@ -19,6 +18,7 @@ use sui_sdk_types::Digest;
 use thiserror::Error;
 use tonic::metadata::{Ascii, MetadataKey, MetadataValue};
 use tonic::Code;
+use url::Url;
 
 use crate::sui::transaction::Transaction;
 
@@ -314,7 +314,7 @@ mod tests {
                 });
             }
         });
-        Url::new_non_sensitive(&url).unwrap()
+        Url::parse(&url).unwrap()
     }
 
     fn client(url: &Url, timeout: Duration) -> (Client, mpsc::Receiver<Msg>) {
@@ -491,7 +491,7 @@ mod tests {
 
     #[tokio::test]
     async fn should_fetch_in_batches_and_record_each_failure() {
-        let url = Url::new_non_sensitive("http://invalid_link").unwrap();
+        let url = Url::parse("http://invalid_link").unwrap();
         let (client, mut receiver) = client(&url, Duration::from_secs(1));
         let digests = (0..=BATCH_SIZE)
             .map(|_| Digest::generate(rand::thread_rng()))

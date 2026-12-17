@@ -9,7 +9,7 @@ edition = { workspace = true }
 test-utils = []
 
 [dependencies]
-ampd = { path = "../../ampd", default-features = false, features = ["url"] }
+ampd = { path = "../../ampd", default-features = false }
 ampd-proto = { workspace = true }
 async-trait = { workspace = true }
 axelar-wasm-std = { workspace = true }
@@ -33,6 +33,7 @@ tonic = "0.13.0"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 typed-builder = { workspace = true }
+url = { workspace = true }
 valuable = { workspace = true }
 
 [build-dependencies]

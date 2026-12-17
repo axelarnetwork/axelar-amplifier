@@ -17,10 +17,6 @@ pub mod monitoring;
 mod tm_client;
 mod tofnd;
 pub mod types;
-#[cfg(feature = "url")]
-pub mod url;
-#[cfg(not(feature = "url"))]
-mod url;
 
 use asyncutil::task::{CancellableTask, TaskError, TaskGroup};
 use block_height_monitor::BlockHeightMonitor;
@@ -307,14 +303,15 @@ pub enum Error {
 #[cfg(test)]
 mod tests {
 
+    use url::Url;
+
     use super::*;
-    use crate::url::Url;
 
     #[test]
     fn test_invalid_url_parsing_returns_error() {
         // Test that invalid URLs are properly detected
         let invalid_url = "http://definitely-does-not-exist-12345.invalid";
-        let result = Url::new_non_sensitive(invalid_url);
+        let result = Url::parse(invalid_url);
 
         // Should be able to parse the URL (syntax is valid)
         assert!(
@@ -334,7 +331,7 @@ mod tests {
     fn test_handler_config_creation_with_invalid_url() {
         // Test URL creation with invalid host - this should succeed syntactically
         let invalid_url = "http://invalid-nonexistent-host:8545";
-        let parsed_url = Url::new_non_sensitive(invalid_url);
+        let parsed_url = Url::parse(invalid_url);
 
         // URL parsing should succeed for syntactically valid URLs
         assert!(

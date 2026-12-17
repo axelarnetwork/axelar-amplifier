@@ -407,6 +407,7 @@ dependencies = [
  "tracing-error",
  "tracing-subscriber",
  "typed-builder",
+ "url",
  "valuable",
  "voting-verifier",
  "xrpl-types",
@@ -456,6 +457,7 @@ dependencies = [
  "tracing-subscriber",
  "tracing-test",
  "typed-builder",
+ "url",
  "valuable",
 ]
 
@@ -11764,6 +11766,7 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
+ "serde_derive",
 ]
 
 [[package]]

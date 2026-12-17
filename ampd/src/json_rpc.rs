@@ -1,4 +1,3 @@
-use std::fmt;
 use std::fmt::Debug;
 
 use error_stack::Report;
@@ -6,14 +5,14 @@ use ethers_providers::{Http, JsonRpcClient, ProviderError};
 use router_api::ChainName;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use url::Url;
 
 use crate::monitoring;
 use crate::monitoring::metrics::Msg;
-use crate::types::debug::REDACTED_VALUE;
-use crate::url::Url;
 
 type Result<T> = error_stack::Result<T, ProviderError>;
 
+#[derive(Debug)]
 pub struct Client<P>
 where
     P: JsonRpcClient,
@@ -70,14 +69,6 @@ impl Client<Http> {
             monitoring_client,
             chain_name,
         )
-    }
-}
-
-impl Debug for Client<Http> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Client")
-            .field("provider", &REDACTED_VALUE)
-            .finish()
     }
 }
 

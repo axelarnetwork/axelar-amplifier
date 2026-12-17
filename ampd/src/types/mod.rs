@@ -12,7 +12,6 @@ use thiserror::Error;
 
 use crate::PREFIX;
 
-pub mod debug;
 mod key;
 #[cfg(test)]
 pub use key::test_utils::random_cosmos_public_key;
