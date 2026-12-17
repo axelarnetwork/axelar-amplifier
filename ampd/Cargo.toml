@@ -40,7 +40,6 @@ humantime-serde = "1.1.1"
 itertools = { workspace = true }
 k256 = { workspace = true }
 lazy_static = "1.5.0"
-mockall = "0.11.3"
 multisig = { workspace = true, features = ["library"] }
 num-traits = { workspace = true }
 pin-project-lite = "0.2.16"
@@ -91,6 +90,7 @@ ed25519-dalek = { workspace = true, features = ["rand_core"] }
 elliptic-curve = "0.13.5"
 generic-array = "0.14.7"
 goldie = { workspace = true }
+mockall = "0.11.3"
 multisig = { workspace = true, features = ["test", "library"] }
 rand = { workspace = true }
 random-string = { workspace = true }
