@@ -10,7 +10,7 @@ use ethers_core::abi::{encode, Tokenize};
 use ethers_core::types::{Address, Bytes, U256};
 use ethers_core::utils::public_key_to_address;
 use k256::ecdsa::VerifyingKey;
-use multisig::key::{KeyTyped, PublicKey, Signature};
+use multisig::key::{KeyType, KeyTyped, PublicKey, Signature};
 use multisig::msg::{Signer, SignerWithSig};
 use multisig::verifier_set::VerifierSet;
 use router_api::Message as RouterMessage;
@@ -122,18 +122,30 @@ impl Proof {
 pub const ALGORITHM_ML_DSA_65: u8 = 2;
 
 /// Set in the algorithm byte of a proof entry that carries the signer address instead of its public
-/// key, because the gateway stored the key (see [stored_pub_keys]).
+/// key, because the gateway stored the key (see [stores_pub_keys]).
 pub const STORED_PUBLIC_KEY_FLAG: u8 = 0x80;
+
+/// Whether EVM gateways store the public keys of `key_type`, so that proofs carry the signer address
+/// instead of the key. This is the EVM gateways' choice, independent of other chains: ML-DSA-65 keys
+/// are stored, ECDSA signers are recovered from their signatures. A verifier with such a key has the
+/// prover publish it (`storePublicKeys`, [CommandType::StorePublicKeys]) before the proofs it signs
+/// can be submitted.
+pub fn stores_pub_keys(key_type: KeyType) -> bool {
+    match key_type {
+        KeyType::Ecdsa | KeyType::Ed25519 => false,
+        KeyType::MlDsa65 => true,
+    }
+}
 
 /// The entry of a signer in the proof's signatures. An ECDSA entry is the 65-byte recoverable
 /// signature, as before. An ML-DSA-65 signer cannot be recovered from its signature, so its entry is
-/// the algorithm byte, its public key and its signature; or, if its key type has its public keys
-/// stored by the gateway (see [stored_pub_keys]), the algorithm byte with
+/// the algorithm byte, its public key and its signature; or, if the gateway stores public keys of
+/// its key type (see [stores_pub_keys]), the algorithm byte with
 /// [STORED_PUBLIC_KEY_FLAG] set, its address and its signature.
 fn proof_signature(signer: &SignerWithSig) -> Vec<u8> {
     match (&signer.signer.pub_key, &signer.signature) {
         (pub_key @ PublicKey::MlDsa65(key), Signature::MlDsa65(signature)) => {
-            if pub_key.key_type().stores_pub_keys() {
+            if stores_pub_keys(pub_key.key_type()) {
                 let address =
                     evm_address(pub_key).expect("failed to convert pub key to evm address");
 
@@ -151,33 +163,11 @@ fn proof_signature(signer: &SignerWithSig) -> Vec<u8> {
     }
 }
 
-/// The public keys of `verifier_set` that the gateway stores: those of signers whose key type has
-/// its public keys stored, sorted by signer address. After the set is rotated in, they are passed to
-/// the gateway's `storePublicKeys`, in as many transactions as the chain needs, before proofs of the
-/// set are submitted.
-pub fn stored_pub_keys(verifier_set: &VerifierSet) -> Result<Vec<Bytes>, Report<Error>> {
-    let mut keys = verifier_set
-        .signers
-        .values()
-        .map(|signer| &signer.pub_key)
-        .filter(|pub_key| pub_key.key_type().stores_pub_keys())
-        .map(|pub_key| {
-            Ok((
-                evm_address(pub_key)?,
-                Bytes::from(pub_key.as_ref().to_vec()),
-            ))
-        })
-        .collect::<Result<Vec<_>, Report<Error>>>()?;
-
-    keys.sort_by_key(|(address, _)| *address);
-
-    Ok(keys.into_iter().map(|(_, key)| key).collect())
-}
-
 #[derive(PartialEq, Debug)]
 pub enum CommandType {
     ApproveMessages,
     RotateSigners,
+    StorePublicKeys,
 }
 
 impl From<CommandType> for Token {
@@ -185,6 +175,7 @@ impl From<CommandType> for Token {
         match command_type {
             CommandType::ApproveMessages => Uint(U256::zero()),
             CommandType::RotateSigners => Uint(U256::one()),
+            CommandType::StorePublicKeys => Uint(U256::from(2)),
         }
     }
 }
@@ -218,6 +209,15 @@ mod test {
     use router_api::{CrossChainId, Message as RouterMessage};
 
     use crate::{Message, WeightedSigners};
+
+    #[test]
+    fn evm_gateways_store_only_ml_dsa_65_public_keys() {
+        use multisig::key::KeyType;
+
+        assert!(!crate::stores_pub_keys(KeyType::Ecdsa));
+        assert!(!crate::stores_pub_keys(KeyType::Ed25519));
+        assert!(crate::stores_pub_keys(KeyType::MlDsa65));
+    }
 
     #[test]
     fn weight_signers_hash() {

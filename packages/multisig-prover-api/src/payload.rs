@@ -9,12 +9,17 @@ use sha3::{Digest, Keccak256};
 pub enum Payload {
     Messages(Vec<Message>),
     VerifierSet(VerifierSet),
+    /// Public keys of verifiers for the external gateway to store, so that proofs can refer to
+    /// those verifiers instead of carrying their keys (see `ValidateStoresPublicKeys` of the chain
+    /// codec). The keys don't have to belong to the current or next verifier set.
+    PublicKeys(Vec<HexBinary>),
 }
 
 impl Payload {
     /// id returns the unique identifier for the payload, which can be either
     /// - Hash of 0 followed by '_' separated message ids
     /// - Hash of 1 followed by the verifier set hash
+    /// - Hash of 2 followed by the keccak256 hashes of the public keys
     pub fn id(&self) -> PayloadId {
         let hash = match self {
             Payload::Messages(msgs) => {
@@ -24,6 +29,10 @@ impl Payload {
                 message_ids.join(&FIELD_DELIMITER.to_string()).into()
             }
             Payload::VerifierSet(verifier_set) => verifier_set.hash().to_vec(),
+            Payload::PublicKeys(public_keys) => public_keys
+                .iter()
+                .flat_map(|public_key| Keccak256::digest(public_key.as_slice()))
+                .collect(),
         };
 
         let mut id = vec![self.variant_to_u8()];
@@ -36,13 +45,14 @@ impl Payload {
         match self {
             Payload::Messages(_) => 0,
             Payload::VerifierSet(_) => 1,
+            Payload::PublicKeys(_) => 2,
         }
     }
 
     pub fn message_ids(&self) -> Option<Vec<CrossChainId>> {
         match &self {
             Payload::Messages(msgs) => Some(msgs.iter().map(|msg| msg.cc_id.clone()).collect()),
-            Payload::VerifierSet(_) => None,
+            Payload::VerifierSet(_) | Payload::PublicKeys(_) => None,
         }
     }
 }

@@ -110,6 +110,15 @@ pub enum ContractError {
     #[error("failed to build verifier set")]
     FailedToBuildVerifierSet,
 
+    #[error("{0} is not an active verifier of this chain")]
+    NotAnActiveVerifier(String),
+
+    #[error("the external gateway does not store public keys of key type {0}")]
+    PublicKeysNotStored(KeyType),
+
+    #[error("expected between 1 and {max} public keys to publish, got {actual}")]
+    InvalidPublicKeysCount { max: usize, actual: usize },
+
     #[error("failed to check verifier set verification status")]
     FailedToVerifyVerifierSet,
 

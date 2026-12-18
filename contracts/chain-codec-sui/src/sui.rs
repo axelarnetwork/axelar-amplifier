@@ -36,6 +36,8 @@ fn encode_payload(payload: &Payload) -> Result<Vec<u8>, Error> {
                 .change_context(Error::InvalidVerifierSet)?,
         )
         .expect("failed to weighted signers"),
+        // only EVM gateways store public keys (see `ValidateStoresPublicKeys`)
+        Payload::PublicKeys(_) => return Err(Error::InvalidPayload.into()),
     };
 
     Ok(encoded)
@@ -49,6 +51,8 @@ pub fn payload_digest(
     let command_type = match payload {
         Payload::Messages(_) => CommandType::ApproveMessages,
         Payload::VerifierSet(_) => CommandType::RotateSigners,
+        // only EVM gateways store public keys (see `ValidateStoresPublicKeys`)
+        Payload::PublicKeys(_) => return Err(Error::InvalidPayload.into()),
     };
     let data = iter::once(command_type as u8)
         .chain(encode_payload(payload)?)

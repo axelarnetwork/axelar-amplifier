@@ -35,6 +35,8 @@ pub fn payload_digest(
         Payload::VerifierSet(verifier_set) => WeightedSigners::try_from(verifier_set)
             .change_context(Error::InvalidVerifierSet)?
             .signers_rotation_hash(),
+        // only EVM gateways store public keys (see `ValidateStoresPublicKeys`)
+        Payload::PublicKeys(_) => return Err(Error::InvalidPayload.into()),
     }
     .change_context(Error::SerializeData)?;
 
@@ -73,6 +75,8 @@ pub fn encode_execute_data(
         Payload::VerifierSet(verifier_set) => ScVal::try_from(
             WeightedSigners::try_from(verifier_set).change_context(Error::InvalidVerifierSet)?,
         ),
+        // only EVM gateways store public keys (see `ValidateStoresPublicKeys`)
+        Payload::PublicKeys(_) => return Err(Error::InvalidPayload.into()),
     }
     .change_context(Error::SerializeData)?;
 

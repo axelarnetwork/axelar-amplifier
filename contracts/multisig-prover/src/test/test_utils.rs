@@ -200,6 +200,20 @@ fn chain_codec_mock_querier_handler(msg: chain_codec_api::msg::QueryMsg) -> Quer
                 .into()
             }
         }
+        // the mock gateway stores public keys of the test operators' key type (ECDSA)
+        chain_codec_api::msg::QueryMsg::ValidateStoresPublicKeys { key_type } => {
+            if key_type == multisig::key::KeyType::Ecdsa {
+                Ok(cosmwasm_std::ContractResult::Ok(
+                    to_json_binary(&cosmwasm_std::Empty {}).unwrap(),
+                ))
+                .into()
+            } else {
+                Ok(cosmwasm_std::ContractResult::Err(format!(
+                    "public keys of key type {key_type} are not stored"
+                )))
+                .into()
+            }
+        }
         chain_codec_api::msg::QueryMsg::PayloadDigest {
             domain_separator: _,
             verifier_set: _,

@@ -106,6 +106,18 @@ pub enum ExecuteMsg {
     },
     #[permission(Governance)]
     UpdateAdmin { new_admin_address: String },
+
+    /// Has the current verifier set sign the sender's public key, so the external gateway can store
+    /// it and proofs can refer to the sender instead of carrying its key. The sender must be an
+    /// active verifier of this chain with a public key of the chain's key type. Does nothing if the
+    /// external gateway doesn't store public keys of that key type.
+    #[permission(Any)]
+    PublishPublicKey,
+
+    /// Has the current verifier set sign the public keys of `verifiers` (of the chain's key type),
+    /// e.g. for a chain deployed after its verifiers registered their keys.
+    #[permission(Elevated)]
+    PublishPublicKeys { verifiers: Vec<String> },
 }
 
 #[cw_serde]

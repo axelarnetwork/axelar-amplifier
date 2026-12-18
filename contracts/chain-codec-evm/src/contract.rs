@@ -45,6 +45,13 @@ pub fn query(_deps: Deps, _env: Env, msg: QueryMsg) -> Result<Binary, ContractEr
 
             to_json_binary(&Empty {})?
         }
+        QueryMsg::ValidateStoresPublicKeys { key_type } => {
+            if !evm_gateway::stores_pub_keys(key_type) {
+                return Err(Error::PublicKeysNotStored(key_type).into());
+            }
+
+            to_json_binary(&Empty {})?
+        }
         QueryMsg::PayloadDigest {
             domain_separator,
             verifier_set,
@@ -83,5 +90,24 @@ mod key_type_tests {
             .unwrap_err()
             .to_string()
             .contains("does not support signatures of key type"));
+    }
+
+    #[test]
+    fn validate_stores_public_keys_accepts_only_ml_dsa_65() {
+        let deps = mock_dependencies();
+        let validate = |key_type| {
+            query(
+                deps.as_ref(),
+                mock_env(),
+                QueryMsg::ValidateStoresPublicKeys { key_type },
+            )
+        };
+
+        assert!(validate(KeyType::MlDsa65).is_ok());
+        assert!(validate(KeyType::Ecdsa)
+            .unwrap_err()
+            .to_string()
+            .contains("does not store public keys of key type"));
+        assert!(validate(KeyType::Ed25519).is_err());
     }
 }
