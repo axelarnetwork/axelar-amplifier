@@ -122,6 +122,27 @@
       "type": "error"
     },
     {
+      "inputs": [],
+      "name": "InvalidPublicKeyLength",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "signer",
+          "type": "address"
+        }
+      ],
+      "name": "PublicKeyNotStored",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "PublicKeyStoreFailed",
+      "type": "error"
+    },
+    {
       "anonymous": false,
       "inputs": [
         {
@@ -289,6 +310,19 @@
         }
       ],
       "name": "Upgraded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "signer",
+          "type": "address"
+        }
+      ],
+      "name": "PublicKeyStored",
       "type": "event"
     },
     {
@@ -1025,6 +1059,84 @@
         }
       ],
       "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "signer",
+          "type": "address"
+        }
+      ],
+      "name": "publicKey",
+      "outputs": [
+        {
+          "internalType": "bytes",
+          "name": "",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes[]",
+          "name": "publicKeys",
+          "type": "bytes[]"
+        },
+        {
+          "components": [
+            {
+              "components": [
+                {
+                  "components": [
+                    {
+                      "internalType": "address",
+                      "name": "signer",
+                      "type": "address"
+                    },
+                    {
+                      "internalType": "uint128",
+                      "name": "weight",
+                      "type": "uint128"
+                    }
+                  ],
+                  "internalType": "struct WeightedSigner[]",
+                  "name": "signers",
+                  "type": "tuple[]"
+                },
+                {
+                  "internalType": "uint128",
+                  "name": "threshold",
+                  "type": "uint128"
+                },
+                {
+                  "internalType": "bytes32",
+                  "name": "nonce",
+                  "type": "bytes32"
+                }
+              ],
+              "internalType": "struct WeightedSigners",
+              "name": "signers",
+              "type": "tuple"
+            },
+            {
+              "internalType": "bytes[]",
+              "name": "signatures",
+              "type": "bytes[]"
+            }
+          ],
+          "internalType": "struct Proof",
+          "name": "proof",
+          "type": "tuple"
+        }
+      ],
+      "name": "storePublicKeys",
+      "outputs": [],
+      "stateMutability": "nonpayable",
       "type": "function"
     }
   ],

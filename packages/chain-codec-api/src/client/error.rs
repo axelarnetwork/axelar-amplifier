@@ -21,6 +21,8 @@ pub enum ClientError {
     ValidateAddress { address: String },
     #[error("chain codec does not support key type {key_type}")]
     ValidateKeyType { key_type: KeyType },
+    #[error("chain codec does not store public keys of key type {key_type}")]
+    ValidateStoresPublicKeys { key_type: KeyType },
     #[error("failed to get payload digest. verifier_set: {verifier_set:?}, payload: {payload:?}, full_message_payloads: {full_message_payloads:?}")]
     PayloadDigest {
         domain_separator: Hash,
@@ -46,6 +48,9 @@ impl ClientError {
             },
             QueryMsg::ValidateAddress { address } => ClientError::ValidateAddress { address },
             QueryMsg::ValidateKeyType { key_type } => ClientError::ValidateKeyType { key_type },
+            QueryMsg::ValidateStoresPublicKeys { key_type } => {
+                ClientError::ValidateStoresPublicKeys { key_type }
+            }
             QueryMsg::PayloadDigest {
                 domain_separator,
                 verifier_set,

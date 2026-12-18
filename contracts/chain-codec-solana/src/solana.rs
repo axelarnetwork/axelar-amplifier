@@ -37,6 +37,8 @@ pub fn payload_digest(
     let payload_type = match payload {
         Payload::Messages(_) => PayloadType::ApproveMessages,
         Payload::VerifierSet(_) => PayloadType::RotateSigners,
+        // only EVM gateways store public keys (see `ValidateStoresPublicKeys`)
+        Payload::PublicKeys(_) => return Err(Error::InvalidPayload.into()),
     };
 
     let hash = solana_axelar_std::execute_data::prefixed_message_hash_payload_type(
@@ -131,6 +133,8 @@ fn to_payload(payload: &Payload) -> Result<solana_axelar_std::execute_data::Payl
             let verifier_set = to_verifier_set(vs)?;
             solana_axelar_std::execute_data::Payload::NewVerifierSet(verifier_set)
         }
+        // only EVM gateways store public keys (see `ValidateStoresPublicKeys`)
+        Payload::PublicKeys(_) => return Err(Error::InvalidPayload.into()),
     };
     Ok(payload)
 }
@@ -486,6 +490,7 @@ mod tests {
                 &[match payload {
                     Payload::Messages(_) => 0,
                     Payload::VerifierSet(_) => 1,
+                    Payload::PublicKeys(_) => unreachable!("not supported on Solana"),
                 }],
                 hash.as_slice(),
             ]

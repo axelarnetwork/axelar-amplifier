@@ -27,4 +27,7 @@ pub enum Error {
 
     #[error("the external gateway does not support signatures of key type {0}")]
     UnsupportedKeyType(KeyType),
+
+    #[error("the external gateway does not store public keys of key type {0}")]
+    PublicKeysNotStored(KeyType),
 }

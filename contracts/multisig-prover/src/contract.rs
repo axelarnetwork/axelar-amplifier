@@ -120,6 +120,10 @@ pub fn execute(
         ExecuteMsg::UpdateAdmin { new_admin_address } => {
             Ok(execute::update_admin(deps, new_admin_address)?)
         }
+        ExecuteMsg::PublishPublicKey => Ok(execute::publish_public_key(deps, info.sender)?),
+        ExecuteMsg::PublishPublicKeys { verifiers } => {
+            Ok(execute::publish_public_keys(deps, verifiers)?)
+        }
     }
 }
 
@@ -1216,5 +1220,154 @@ mod tests {
             CONFIG.load(deps.as_ref().storage).unwrap().chain_codec,
             cosmos_addr!("old_chain_codec")
         );
+    }
+
+    fn publish_public_key(
+        deps: DepsMut,
+        sender: &Addr,
+    ) -> Result<Response, axelar_wasm_std::error::ContractError> {
+        execute(
+            deps,
+            mock_env(),
+            message_info(sender, &[]),
+            ExecuteMsg::PublishPublicKey,
+        )
+    }
+
+    fn publish_public_keys(
+        deps: DepsMut,
+        sender: &Addr,
+        verifiers: Vec<String>,
+    ) -> Result<Response, axelar_wasm_std::error::ContractError> {
+        execute(
+            deps,
+            mock_env(),
+            message_info(sender, &[]),
+            ExecuteMsg::PublishPublicKeys { verifiers },
+        )
+    }
+
+    fn operator_public_key(operator: &TestOperator) -> HexBinary {
+        HexBinary::from(operator.pub_key.as_ref())
+    }
+
+    #[test]
+    fn publish_public_key_has_the_current_verifier_set_sign_the_senders_key() {
+        let mut deps = setup_test_case();
+        execute_update_verifier_set(deps.as_mut()).unwrap();
+        let operator = test_data::operators().remove(0);
+
+        let res = publish_public_key(deps.as_mut(), &operator.address).unwrap();
+        assert_eq!(res.messages.len(), 1);
+        assert_eq!(res.messages[0].id, START_MULTISIG_REPLY_ID);
+
+        let res = reply_construct_proof(deps.as_mut()).unwrap();
+        let event = res
+            .events
+            .iter()
+            .find(|event| event.ty == "proof_under_construction")
+            .unwrap();
+        assert!(event
+            .attributes
+            .iter()
+            .any(|attr| attr.key == "msg_ids" && attr.value == "[]"));
+
+        let proof = query_proof(deps.as_ref(), None).unwrap();
+        assert_eq!(
+            proof.payload,
+            multisig_prover_api::payload::Payload::PublicKeys(vec![operator_public_key(&operator)])
+        );
+        assert!(proof.message_ids.is_empty());
+    }
+
+    #[test]
+    fn publish_public_key_rejects_senders_that_are_not_active_verifiers() {
+        let mut deps = setup_test_case();
+        execute_update_verifier_set(deps.as_mut()).unwrap();
+
+        let err = publish_public_key(deps.as_mut(), &cosmos_addr!(RELAYER)).unwrap_err();
+        assert!(err.to_string().contains("is not an active verifier"));
+    }
+
+    #[test]
+    fn publish_public_key_does_nothing_if_the_gateway_does_not_store_keys_of_the_key_type() {
+        let mut deps = setup_test_case();
+        execute_update_verifier_set(deps.as_mut()).unwrap();
+        CONFIG
+            .update(deps.as_mut().storage, |mut config| {
+                config.key_type = multisig::key::KeyType::Ed25519;
+                Ok::<_, cosmwasm_std::StdError>(config)
+            })
+            .unwrap();
+
+        let res = publish_public_key(deps.as_mut(), &test_data::operators()[0].address).unwrap();
+        assert!(res.messages.is_empty());
+        assert!(res.events.is_empty());
+    }
+
+    #[test]
+    fn publish_public_key_fails_without_a_verifier_set() {
+        let mut deps = setup_test_case();
+
+        assert!(publish_public_key(deps.as_mut(), &test_data::operators()[0].address).is_err());
+    }
+
+    #[test]
+    fn publish_public_keys_signs_the_sorted_distinct_keys_of_the_verifiers_for_the_admin() {
+        let mut deps = setup_test_case();
+        execute_update_verifier_set(deps.as_mut()).unwrap();
+        let operators = test_data::operators();
+        let verifiers = vec![
+            operators[2].address.to_string(),
+            operators[0].address.to_string(),
+            operators[2].address.to_string(),
+        ];
+
+        assert!(
+            publish_public_keys(deps.as_mut(), &cosmos_addr!(RELAYER), verifiers.clone()).is_err()
+        );
+
+        let res = publish_public_keys(deps.as_mut(), &cosmos_addr!(ADMIN), verifiers).unwrap();
+        assert_eq!(res.messages.len(), 1);
+        reply_construct_proof(deps.as_mut()).unwrap();
+
+        let mut expected = vec![
+            operator_public_key(&operators[0]),
+            operator_public_key(&operators[2]),
+        ];
+        expected.sort();
+        assert_eq!(
+            query_proof(deps.as_ref(), None).unwrap().payload,
+            multisig_prover_api::payload::Payload::PublicKeys(expected)
+        );
+    }
+
+    #[test]
+    fn publish_public_keys_rejects_an_empty_list() {
+        let mut deps = setup_test_case();
+        execute_update_verifier_set(deps.as_mut()).unwrap();
+
+        let err = publish_public_keys(deps.as_mut(), &cosmos_addr!(ADMIN), vec![]).unwrap_err();
+        assert!(err.to_string().contains("public keys to publish"));
+    }
+
+    #[test]
+    fn publish_public_keys_fails_if_the_gateway_does_not_store_keys_of_the_key_type() {
+        let mut deps = setup_test_case();
+        execute_update_verifier_set(deps.as_mut()).unwrap();
+        CONFIG
+            .update(deps.as_mut().storage, |mut config| {
+                config.key_type = multisig::key::KeyType::Ed25519;
+                Ok::<_, cosmwasm_std::StdError>(config)
+            })
+            .unwrap();
+
+        let err = publish_public_keys(
+            deps.as_mut(),
+            &cosmos_addr!(ADMIN),
+            vec![test_data::operators()[0].address.to_string()],
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("does not store public keys"));
     }
 }

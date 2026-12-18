@@ -56,6 +56,11 @@ pub fn query(_deps: Deps, _env: Env, msg: QueryMsg) -> Result<Binary, ContractEr
 
             to_json_binary(&Empty {})?
         }
+        QueryMsg::ValidateStoresPublicKeys { key_type } => {
+            chain_codec_api::validate_stores_public_keys(key_type, &[])?;
+
+            to_json_binary(&Empty {})?
+        }
         QueryMsg::PayloadDigest {
             domain_separator,
             verifier_set,

@@ -48,6 +48,14 @@ pub enum QueryMsg {
     /// this query existed don't answer it, so they reject such key types too.
     #[returns(cosmwasm_std::Empty)]
     ValidateKeyType { key_type: KeyType },
+    /// This query must error unless the external gateway stores public keys of the given key type,
+    /// i.e. unless a `Payload::PublicKeys` with keys of this type can be encoded for the chain.
+    /// Not erroring is interpreted as support.
+    ///
+    /// The multisig-prover asks this when a verifier asks it to publish its public key, and ignores
+    /// the request on an error. Chain codecs deployed before this query existed don't answer it.
+    #[returns(cosmwasm_std::Empty)]
+    ValidateStoresPublicKeys { key_type: KeyType },
     /// This query returns a digest for identifying the payload. This is what gets signed by the verifiers.
     /// It's called by the multisig-prover contract during proof construction.
     #[returns(HexBinary)]
@@ -69,7 +77,8 @@ pub enum FullMessagePayloads {
     ///
     /// If you receive this, but require the full message payload, that indicates a mistake during deployment.
     NotSupported,
-    /// Indicates that there are no full message payloads because this is a verifier set update.
+    /// Indicates that there are no full message payloads because this is a verifier set update
+    /// (or, for `Payload::PublicKeys`, because there are no messages).
     VerifierSetUpdate,
     /// Provides the full message payloads
     Payloads(Vec<HexBinary>),

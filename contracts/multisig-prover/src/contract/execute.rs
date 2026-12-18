@@ -446,6 +446,136 @@ fn different_set_in_progress(storage: &dyn Storage, new_verifier_set: &VerifierS
     false
 }
 
+/// The most public keys one `Payload::PublicKeys` (one signing session, one `storePublicKeys`
+/// call on the external gateway) may hold. `PublishPublicKey` always publishes one key; only the
+/// admin's `PublishPublicKeys` can ask for more, and must split longer lists. With ML-DSA-65 keys
+/// (1952 bytes), 10 keys are about 20 KB of calldata and about 4.8M gas to store on an EVM
+/// gateway, well within transaction size and gas limits, and the payload stays far below the
+/// storage value limit of this contract.
+pub const MAX_PUBLIC_KEYS_PER_PROOF: usize = 10;
+
+/// Has the current verifier set sign `verifier`'s public key (see `ExecuteMsg::PublishPublicKey`).
+pub fn publish_public_key(deps: DepsMut, verifier: Addr) -> Result<Response, ContractError> {
+    let config = CONFIG.load(deps.storage).map_err(ContractError::from)?;
+
+    if !gateway_stores_public_keys(&deps, &config) {
+        return Ok(Response::new());
+    }
+
+    let service_registry: service_registry_api::Client =
+        client::ContractClient::new(deps.querier, &config.service_registry).into();
+    let is_active = service_registry
+        .active_verifiers(config.service_name.clone(), config.chain_name.clone())
+        .change_context(ContractError::FailedToBuildVerifierSet)?
+        .iter()
+        .any(|active| active.verifier_info.address == verifier);
+    if !is_active {
+        return Err(report!(ContractError::NotAnActiveVerifier(
+            verifier.to_string()
+        )));
+    }
+
+    let public_key = public_key(&deps, &config, verifier.to_string())?;
+
+    sign_public_keys(deps, &config, vec![public_key])
+}
+
+/// Has the current verifier set sign the public keys of `verifiers` (see
+/// `ExecuteMsg::PublishPublicKeys`).
+pub fn publish_public_keys(
+    deps: DepsMut,
+    verifiers: Vec<String>,
+) -> Result<Response, ContractError> {
+    let config = CONFIG.load(deps.storage).map_err(ContractError::from)?;
+
+    if !gateway_stores_public_keys(&deps, &config) {
+        return Err(report!(ContractError::PublicKeysNotStored(config.key_type)));
+    }
+
+    let public_keys = verifiers
+        .into_iter()
+        .map(|verifier| public_key(&deps, &config, verifier))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    sign_public_keys(deps, &config, public_keys)
+}
+
+/// Whether the chain's external gateway stores public keys of the chain's key type. A chain codec
+/// that doesn't answer (deployed before the query existed) doesn't.
+fn gateway_stores_public_keys(deps: &DepsMut, config: &Config) -> bool {
+    let chain_codec: chain_codec_api::Client =
+        client::ContractClient::new(deps.querier, &config.chain_codec).into();
+
+    chain_codec
+        .validate_stores_public_keys(config.key_type)
+        .is_ok()
+}
+
+fn public_key(
+    deps: &DepsMut,
+    config: &Config,
+    verifier: String,
+) -> Result<cosmwasm_std::HexBinary, ContractError> {
+    let multisig: multisig::Client =
+        client::ContractClient::new(deps.querier, &config.multisig).into();
+
+    multisig
+        .public_key(verifier.clone(), config.key_type)
+        .map(|public_key| cosmwasm_std::HexBinary::from(public_key.as_ref()))
+        .change_context(ContractError::PublicKeyNotFound {
+            participant: verifier,
+        })
+}
+
+/// Starts a signing session of the current verifier set over `public_keys`; its proof is the
+/// external gateway's `storePublicKeys` call.
+fn sign_public_keys(
+    deps: DepsMut,
+    config: &Config,
+    mut public_keys: Vec<cosmwasm_std::HexBinary>,
+) -> Result<Response, ContractError> {
+    public_keys.sort();
+    public_keys.dedup();
+    if public_keys.is_empty() || public_keys.len() > MAX_PUBLIC_KEYS_PER_PROOF {
+        return Err(report!(ContractError::InvalidPublicKeysCount {
+            max: MAX_PUBLIC_KEYS_PER_PROOF,
+            actual: public_keys.len(),
+        }));
+    }
+
+    let verifier_set = CURRENT_VERIFIER_SET
+        .may_load(deps.storage)
+        .map_err(ContractError::from)?
+        .ok_or(ContractError::NoVerifierSet)?;
+
+    let payload = Payload::PublicKeys(public_keys);
+    let payload_id = payload.id();
+    PAYLOAD
+        .save(deps.storage, &payload_id, &payload)
+        .map_err(ContractError::from)?;
+    REPLY_TRACKER
+        .save(deps.storage, &payload_id)
+        .map_err(ContractError::from)?;
+
+    let digest = query_payload_digest(
+        deps.as_ref(),
+        config,
+        verifier_set.clone(),
+        payload,
+        FullMessagePayloads::VerifierSetUpdate,
+    )?;
+
+    let multisig: multisig::Client =
+        client::ContractClient::new(deps.querier, &config.multisig).into();
+    let start_sig_msg =
+        multisig.start_signing_session(verifier_set.id(), digest, config.chain_name.clone());
+
+    Ok(Response::new().add_submessage(SubMsg::reply_on_success(
+        start_sig_msg,
+        START_MULTISIG_REPLY_ID,
+    )))
+}
+
 pub fn update_signing_threshold(
     deps: DepsMut,
     new_signing_threshold: MajorityThreshold,

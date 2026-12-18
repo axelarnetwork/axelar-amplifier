@@ -13,6 +13,20 @@
     ],
     "specific": []
   },
+  "PublishPublicKey": {
+    "external": [],
+    "general": [
+      "Any"
+    ],
+    "specific": []
+  },
+  "PublishPublicKeys": {
+    "external": [],
+    "general": [
+      "Elevated"
+    ],
+    "specific": []
+  },
   "UpdateAdmin": {
     "external": [],
     "general": [

@@ -19,6 +19,23 @@ pub fn validate_key_type(
     }
 }
 
+/// Answers [msg::QueryMsg::ValidateStoresPublicKeys] for a chain codec whose gateway stores public
+/// keys of the `stored` key types: `Ok` if `key_type` is one of them, otherwise
+/// [error::Error::PublicKeysNotStored]. The multisig-prover asks this before it publishes a
+/// verifier's key (`Payload::PublicKeys`). Codecs whose gateway stores no keys (Sui, Stellar,
+/// Solana) answer with an empty `stored`; the EVM codec answers from `evm_gateway::stores_pub_keys`,
+/// the same rule that decides its stored-key proof entries.
+pub fn validate_stores_public_keys(
+    key_type: multisig::key::KeyType,
+    stored: &[multisig::key::KeyType],
+) -> Result<(), error::Error> {
+    if stored.contains(&key_type) {
+        Ok(())
+    } else {
+        Err(error::Error::PublicKeysNotStored(key_type))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use multisig::key::KeyType;

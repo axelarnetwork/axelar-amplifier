@@ -7,7 +7,8 @@ use error_stack::{Result, ResultExt};
 use ethers_contract::contract::EthCall;
 use ethers_core::abi::{encode as abi_encode, Token, Tokenize};
 use evm_gateway::{
-    ApproveMessagesCall, CommandType, Message, Proof, RotateSignersCall, WeightedSigners,
+    ApproveMessagesCall, CommandType, Message, Proof, RotateSignersCall, StorePublicKeysCall,
+    WeightedSigners,
 };
 use itertools::Itertools;
 use k256::ecdsa::RecoveryId;
@@ -34,6 +35,7 @@ fn command_type_from_payload(payload: &Payload) -> CommandType {
     match payload {
         Payload::Messages(_) => CommandType::ApproveMessages,
         Payload::VerifierSet(_) => CommandType::RotateSigners,
+        Payload::PublicKeys(_) => CommandType::StorePublicKeys,
     }
 }
 
@@ -82,6 +84,15 @@ pub fn encode_payload(payload: &Payload) -> Result<Vec<u8>, Error> {
                     .into_tokens(),
             ),
         ])),
+        Payload::PublicKeys(public_keys) => Ok(abi_encode(&[
+            command_type,
+            Token::Array(
+                public_keys
+                    .iter()
+                    .map(|public_key| Token::Bytes(public_key.to_vec()))
+                    .collect(),
+            ),
+        ])),
     }
 }
 
@@ -118,6 +129,17 @@ pub fn encode_execute_data(
             (
                 RotateSignersCall::selector(),
                 abi_encode(&RotateSignersCall { new_signers, proof }.into_tokens()),
+            )
+        }
+        Payload::PublicKeys(public_keys) => {
+            let public_keys = public_keys
+                .iter()
+                .map(|public_key| public_key.to_vec().into())
+                .collect();
+
+            (
+                StorePublicKeysCall::selector(),
+                abi_encode(&StorePublicKeysCall { public_keys, proof }.into_tokens()),
             )
         }
     };
@@ -172,7 +194,7 @@ mod tests {
     use ethers_core::types::Address;
     use ethers_core::types::Signature as EthersSignature;
     use evm_gateway::evm_address;
-    use evm_gateway::ApproveMessagesCall;
+    use evm_gateway::{ApproveMessagesCall, RotateSignersCall, WeightedSigners};
     use generic_array::GenericArray;
     use hex::FromHex;
     use itertools::Itertools;
@@ -422,25 +444,165 @@ mod tests {
         assert_eq!(signers, expected_signers);
         assert_eq!(call.proof.signers.threshold, 2);
 
-        // each signature is the algorithm byte, the public key and the signature, sorted by signer address
+        // ML-DSA-65 public keys are stored by the gateway after rotation, so each signature is the
+        // algorithm byte with the stored key flag, the signer address and the signature, sorted by
+        // signer address
         assert_eq!(call.proof.signatures.len(), 2);
         let mut previous = Address::zero();
         for entry in &call.proof.signatures {
-            assert_eq!(entry.len(), 1 + 1952 + 3309);
-            assert_eq!(entry[0], evm_gateway::ALGORITHM_ML_DSA_65);
-            let (pub_key, signature) = entry[1..].split_at(1952);
+            assert_eq!(entry.len(), 1 + 20 + 3309);
+            assert_eq!(
+                entry[0],
+                evm_gateway::ALGORITHM_ML_DSA_65 | evm_gateway::STORED_PUBLIC_KEY_FLAG
+            );
+            let (address, signature) = entry[1..].split_at(20);
 
-            let address = Address::from_slice(&Keccak256::digest(pub_key)[12..]);
+            let address = Address::from_slice(address);
             assert!(address > previous);
             previous = address;
 
+            let key = keys
+                .iter()
+                .find(|key| {
+                    Address::from_slice(&Keccak256::digest(key.verifying_key().encode())[12..])
+                        == address
+                })
+                .unwrap();
             let signature =
                 Signature::try_from((KeyType::MlDsa65, HexBinary::from(signature))).unwrap();
-            let pub_key = PublicKey::MlDsa65(HexBinary::from(pub_key));
+            let pub_key =
+                PublicKey::MlDsa65(HexBinary::from(key.verifying_key().encode().to_vec()));
             assert_ok!(signature.verify(digest, &pub_key));
         }
 
         goldie::assert!(execute_data.to_hex());
+    }
+
+    /// Signs `payload` with the first `n` ML-DSA-65 keys that are in `signing_set`.
+    fn ml_dsa_65_signatures(
+        keys: &[SigningKey<MlDsa65>],
+        signing_set: &VerifierSet,
+        payload: &Payload,
+        n: usize,
+    ) -> Vec<SignerWithSig> {
+        let digest = assert_ok!(payload_digest(&domain_separator(), signing_set, payload));
+
+        signing_set
+            .signers
+            .values()
+            .filter_map(|signer| {
+                let key = keys.iter().find(|key| {
+                    PublicKey::MlDsa65(HexBinary::from(key.verifying_key().encode().to_vec()))
+                        == signer.pub_key
+                })?;
+                let signature = key.try_sign(&digest).unwrap().encode().to_vec();
+
+                Some(signer.with_sig(
+                    Signature::try_from((KeyType::MlDsa65, HexBinary::from(signature))).unwrap(),
+                ))
+            })
+            .take(n)
+            .collect()
+    }
+
+    fn sorted_ml_dsa_65_keys(keys: &[SigningKey<MlDsa65>]) -> Vec<Vec<u8>> {
+        keys.iter()
+            .map(|key| key.verifying_key().encode().to_vec())
+            .sorted_by_key(|key| Address::from_slice(&Keccak256::digest(key)[12..]))
+            .collect()
+    }
+
+    #[test]
+    fn rotation_to_ml_dsa_65_signers_is_a_plain_rotation() {
+        let keys = ml_dsa_65_signing_keys(3);
+        let new_set = ml_dsa_65_verifier_set(&keys);
+        let payload = Payload::VerifierSet(new_set.clone());
+
+        // the proof is for the current verifier set of the test data (ECDSA signers); no signatures are needed to
+        // check the encoding. The new signers' keys are published separately (`Payload::PublicKeys`)
+        let execute_data = assert_ok!(encode_execute_data(
+            &domain_separator(),
+            &curr_verifier_set(),
+            vec![],
+            &payload
+        ));
+
+        let call = RotateSignersCall::decode(execute_data.as_slice()).unwrap();
+        assert_eq!(
+            call.new_signers,
+            WeightedSigners::try_from(&new_set).unwrap()
+        );
+    }
+
+    #[test]
+    fn rotation_between_ml_dsa_65_sets_uses_stored_key_entries() {
+        let keys = ml_dsa_65_signing_keys(4);
+        let signing_set = ml_dsa_65_verifier_set(&keys[..3]);
+        let new_set = ml_dsa_65_verifier_set(&keys[1..]);
+        let payload = Payload::VerifierSet(new_set.clone());
+
+        let execute_data = assert_ok!(encode_execute_data(
+            &domain_separator(),
+            &signing_set,
+            ml_dsa_65_signatures(&keys, &signing_set, &payload, 2),
+            &payload
+        ));
+
+        let call = RotateSignersCall::decode(execute_data.as_slice()).unwrap();
+        assert_eq!(
+            call.new_signers,
+            WeightedSigners::try_from(&new_set).unwrap()
+        );
+        assert!(call
+            .proof
+            .signatures
+            .iter()
+            .all(|entry| entry.len() == 1 + 20 + 3309
+                && entry[0]
+                    == evm_gateway::ALGORITHM_ML_DSA_65 | evm_gateway::STORED_PUBLIC_KEY_FLAG));
+    }
+
+    #[test]
+    fn public_keys_are_published_with_a_store_public_keys_proof() {
+        let keys = sorted_ml_dsa_65_keys(&ml_dsa_65_signing_keys(2));
+        let payload = Payload::PublicKeys(keys.iter().cloned().map(HexBinary::from).collect());
+
+        // the gateway signs keccak256(abi.encode(CommandType.StorePublicKeys, publicKeys))
+        assert_eq!(
+            assert_ok!(super::encode_payload(&payload)),
+            ethers_core::abi::encode(&[
+                ethers_core::abi::Token::Uint(2.into()),
+                ethers_core::abi::Token::Array(
+                    keys.iter()
+                        .cloned()
+                        .map(ethers_core::abi::Token::Bytes)
+                        .collect()
+                ),
+            ])
+        );
+
+        // the proof is for the current verifier set of the test data (ECDSA signers); no signatures are needed to
+        // check the encoding. The published ML-DSA-65 keys belong to verifiers outside that set: they don't have to be
+        // in the current or next verifier set
+        let execute_data = assert_ok!(encode_execute_data(
+            &domain_separator(),
+            &curr_verifier_set(),
+            vec![],
+            &payload
+        ));
+
+        let call = evm_gateway::StorePublicKeysCall::decode(execute_data.as_slice()).unwrap();
+        assert_eq!(
+            call.public_keys
+                .iter()
+                .map(|key| key.to_vec())
+                .collect::<Vec<_>>(),
+            keys
+        );
+        assert_eq!(
+            call.proof.signers,
+            WeightedSigners::try_from(&curr_verifier_set()).unwrap()
+        );
     }
 
     fn signers_with_sigs<'a>(

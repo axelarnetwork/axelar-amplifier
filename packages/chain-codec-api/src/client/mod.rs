@@ -88,4 +88,11 @@ impl Client<'_> {
             .query(&msg)
             .change_context_lazy(|| ClientError::for_query(msg))
     }
+
+    pub fn validate_stores_public_keys(&self, key_type: KeyType) -> Result<Empty, ClientError> {
+        let msg = QueryMsg::ValidateStoresPublicKeys { key_type };
+        self.client
+            .query(&msg)
+            .change_context_lazy(|| ClientError::for_query(msg))
+    }
 }
