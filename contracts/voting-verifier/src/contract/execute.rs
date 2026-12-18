@@ -9,6 +9,7 @@ use cosmwasm_std::{
 };
 use error_stack::{report, Report, Result, ResultExt};
 use itertools::Itertools;
+use multisig::compact::CompactVerifierSet;
 use multisig::verifier_set::VerifierSet;
 use router_api::{ChainName, Message};
 use service_registry::WeightedVerifier;
@@ -79,7 +80,7 @@ pub fn verify_verifier_set(
         .save(
             deps.storage,
             &new_verifier_set.hash(),
-            &PollContent::<VerifierSet>::new(new_verifier_set.clone(), poll_id),
+            &PollContent::<CompactVerifierSet>::new(&new_verifier_set, poll_id),
         )
         .change_context(ContractError::StorageError)?;
 

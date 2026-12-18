@@ -1,7 +1,8 @@
+use axelar_wasm_std::hash::Hash;
 use axelar_wasm_std::voting::{PollId, PollStatus, Vote};
 use axelar_wasm_std::VerificationStatus;
-use cosmwasm_std::Deps;
-use error_stack::{Result, ResultExt};
+use cosmwasm_std::{Deps, HexBinary};
+use error_stack::{report, Result, ResultExt};
 use multisig::verifier_set::VerifierSet;
 use router_api::Message;
 
@@ -64,10 +65,16 @@ pub fn message_status(
         .may_load(deps.storage, &message.hash())
         .change_context(ContractError::StorageError)?;
 
+    if let Some(stored) = &loaded_poll_content {
+        assert_eq!(
+            stored.content, *message,
+            "invalid invariant: content mismatch with the stored one"
+        );
+    }
+
     Ok(verification_status(
         deps,
         loaded_poll_content,
-        message,
         cur_block_height,
     ))
 }
@@ -119,38 +126,49 @@ pub fn verifier_set_status(
     verifier_set: &VerifierSet,
     cur_block_height: u64,
 ) -> Result<VerificationStatus, ContractError> {
+    verifier_set_status_by_hash(deps, &verifier_set.hash(), cur_block_height)
+}
+
+pub fn verifier_set_status_by_id(
+    deps: Deps,
+    verifier_set_id: &str,
+    cur_block_height: u64,
+) -> Result<VerificationStatus, ContractError> {
+    let hash: Hash = HexBinary::from_hex(verifier_set_id)
+        .ok()
+        .and_then(|id| id.as_slice().try_into().ok())
+        .ok_or_else(|| {
+            report!(ContractError::InvalidVerifierSetId(
+                verifier_set_id.to_string()
+            ))
+        })?;
+
+    verifier_set_status_by_hash(deps, &hash, cur_block_height)
+}
+
+fn verifier_set_status_by_hash(
+    deps: Deps,
+    hash: &Hash,
+    cur_block_height: u64,
+) -> Result<VerificationStatus, ContractError> {
     let loaded_poll_content = poll_verifier_sets()
-        .may_load(
-            deps.storage,
-            &verifier_set
-                .hash()
-                .as_slice()
-                .try_into()
-                .expect("verifier set hash should be valid key"),
-        )
+        .may_load(deps.storage, hash)
         .change_context(ContractError::StorageError)?;
 
     Ok(verification_status(
         deps,
         loaded_poll_content,
-        verifier_set,
         cur_block_height,
     ))
 }
 
-fn verification_status<T: PartialEq + std::fmt::Debug>(
+fn verification_status<T>(
     deps: Deps,
     stored_poll_content: Option<PollContent<T>>,
-    content: &T,
     cur_block_height: u64,
 ) -> VerificationStatus {
     match stored_poll_content {
         Some(stored) => {
-            assert_eq!(
-                stored.content, *content,
-                "invalid invariant: content mismatch with the stored one"
-            );
-
             let poll = POLLS
                 .load(deps.storage, stored.poll_id)
                 .expect("invalid invariant: content's poll not found");

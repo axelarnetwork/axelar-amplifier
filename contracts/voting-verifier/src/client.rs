@@ -15,6 +15,8 @@ type Result<T> = error_stack::Result<T, Error>;
 pub enum Error {
     #[error("failed to query voting verifier for verifier set status. verifier_set: {0:?}")]
     VerifierSetStatus(VerifierSet),
+    #[error("failed to query voting verifier for verifier set status. verifier_set_id: {0}")]
+    VerifierSetStatusById(String),
     #[error("failed to query voting verifier for voting parameters")]
     VotingParameters,
     #[error("failed to query voting verifier for messages status. messages: {0:?}")]
@@ -30,6 +32,9 @@ impl Error {
         match value {
             QueryMsg::MessagesStatus(messages) => Error::MessagesStatus(messages),
             QueryMsg::VerifierSetStatus(verifier_set) => Error::VerifierSetStatus(verifier_set),
+            QueryMsg::VerifierSetStatusById { verifier_set_id } => {
+                Error::VerifierSetStatusById(verifier_set_id)
+            }
             QueryMsg::Poll { poll_id } => Error::Poll(poll_id),
             QueryMsg::VotingParameters => Error::VotingParameters,
             QueryMsg::PollByMessage { message } => Error::Message(message),
@@ -107,6 +112,13 @@ impl Client<'_> {
 
     pub fn verifier_set_status(&self, new_verifier_set: VerifierSet) -> Result<VerificationStatus> {
         let msg = QueryMsg::VerifierSetStatus(new_verifier_set);
+        self.client
+            .query(&msg)
+            .change_context_lazy(|| Error::for_query(msg))
+    }
+
+    pub fn verifier_set_status_by_id(&self, verifier_set_id: String) -> Result<VerificationStatus> {
+        let msg = QueryMsg::VerifierSetStatusById { verifier_set_id };
         self.client
             .query(&msg)
             .change_context_lazy(|| Error::for_query(msg))
@@ -218,6 +230,24 @@ mod test {
     }
 
     #[test]
+    fn query_verifier_set_status_by_id() {
+        let (querier, _, addr) = setup();
+        let client: Client =
+            client::ContractClient::new(QuerierWrapper::new(&querier), &addr).into();
+
+        let verifier_set = VerifierSet {
+            signers: BTreeMap::new(),
+            threshold: Uint128::one(),
+            created_at: 0,
+        };
+
+        assert_eq!(
+            client.verifier_set_status_by_id(verifier_set.id()).unwrap(),
+            VerificationStatus::Unknown
+        );
+    }
+
+    #[test]
     fn query_poll_by_message() {
         let (querier, _, addr) = setup();
         let client: Client =
@@ -271,6 +301,17 @@ mod test {
             threshold: Uint128::one(),
             created_at: 0,
         });
+
+        assert!(res.is_err());
+        goldie::assert!(res.unwrap_err().to_string());
+    }
+
+    #[test]
+    fn query_verifier_set_status_by_id_returns_error_when_query_fails() {
+        let (querier, addr) = setup_queries_to_fail();
+        let client: Client =
+            client::ContractClient::new(QuerierWrapper::new(&querier), &addr).into();
+        let res = client.verifier_set_status_by_id("00".repeat(32));
 
         assert!(res.is_err());
         goldie::assert!(res.unwrap_err().to_string());

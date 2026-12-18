@@ -349,7 +349,7 @@ fn ensure_verifier_set_verification(
     let verifier: voting_verifier::Client =
         client::ContractClient::new(deps.querier, &config.voting_verifier).into();
     let status = verifier
-        .verifier_set_status(verifier_set.clone())
+        .verifier_set_status_by_id(verifier_set.id())
         .change_context(ContractError::FailedToVerifyVerifierSet)?;
 
     if status != VerificationStatus::SucceededOnSourceChain {
@@ -595,6 +595,80 @@ mod tests {
             .unwrap();
         let ret_verifier_set = next_verifier_set(&deps.as_mut(), &env, &mock_config());
         assert_eq!(ret_verifier_set.unwrap().unwrap(), new_verifier_set);
+    }
+
+    /// The voting verifier query of `ensure_verifier_set_verification`
+    fn verifier_set_status_query(
+        key_type: multisig::key::KeyType,
+        verifier_set: &multisig::verifier_set::VerifierSet,
+    ) -> voting_verifier::msg::QueryMsg {
+        let queries = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+        let mut deps = mock_dependencies();
+        let recorded = queries.clone();
+        deps.querier.update_wasm(move |query| match query {
+            cosmwasm_std::WasmQuery::Smart { msg, .. } => {
+                recorded
+                    .borrow_mut()
+                    .push(cosmwasm_std::from_json(msg).unwrap());
+                cosmwasm_std::SystemResult::Ok(cosmwasm_std::ContractResult::Ok(
+                    cosmwasm_std::to_json_binary(
+                        &axelar_wasm_std::VerificationStatus::SucceededOnSourceChain,
+                    )
+                    .unwrap(),
+                ))
+            }
+            _ => panic!("unexpected query"),
+        });
+
+        let config = Config {
+            key_type,
+            ..mock_config()
+        };
+        super::ensure_verifier_set_verification(verifier_set, &config, &deps.as_mut()).unwrap();
+
+        let mut queries = queries.borrow_mut();
+        assert_eq!(queries.len(), 1);
+        queries.pop().unwrap()
+    }
+
+    #[test]
+    fn ml_dsa_65_verifier_set_is_confirmed_by_id() {
+        let participants = (0..30u8)
+            .map(|i| {
+                (
+                    axelar_wasm_std::Participant {
+                        address: cosmwasm_std::testing::MockApi::default()
+                            .addr_make(&format!("signer{i}")),
+                        weight: cosmwasm_std::Uint128::one().try_into().unwrap(),
+                    },
+                    multisig::key::PublicKey::try_from((
+                        multisig::key::KeyType::MlDsa65,
+                        cosmwasm_std::HexBinary::from(vec![i; 1952]),
+                    ))
+                    .unwrap(),
+                )
+            })
+            .collect();
+        let verifier_set = multisig::verifier_set::VerifierSet::new(participants, 20u128.into(), 1);
+
+        assert_eq!(
+            verifier_set_status_query(multisig::key::KeyType::MlDsa65, &verifier_set),
+            voting_verifier::msg::QueryMsg::VerifierSetStatusById {
+                verifier_set_id: verifier_set.id()
+            }
+        );
+    }
+
+    #[test]
+    fn ecdsa_verifier_set_is_confirmed_by_id() {
+        let verifier_set = test_data::new_verifier_set();
+
+        assert_eq!(
+            verifier_set_status_query(multisig::key::KeyType::Ecdsa, &verifier_set),
+            voting_verifier::msg::QueryMsg::VerifierSetStatusById {
+                verifier_set_id: verifier_set.id()
+            }
+        );
     }
 
     fn mock_config() -> Config {
