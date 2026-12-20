@@ -8,6 +8,7 @@ pub mod msg;
 pub mod multisig;
 mod signing;
 mod state;
+pub mod stored;
 pub mod types;
 pub mod verifier_set;
 

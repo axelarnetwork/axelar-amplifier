@@ -22,19 +22,31 @@ pub fn instantiate(
 }
 
 #[cfg_attr(not(feature = "library"), entry_point)]
-pub fn query(_deps: Deps, _env: Env, msg: QueryMsg) -> Result<Binary, ContractError> {
+pub fn query(deps: Deps, _env: Env, msg: QueryMsg) -> Result<Binary, ContractError> {
     Ok(match msg {
         QueryMsg::EncodeExecData {
             domain_separator,
-            verifier_set,
-            signers,
+            multisig,
+            multisig_session_id,
             payload,
-        } => to_json_binary(&crate::evm::encode_execute_data(
-            &domain_separator,
-            &verifier_set,
-            signers,
-            &payload,
-        )?)?,
+        } => {
+            // the multisig contract picks the signatures of the proof; None while pending
+            let proof_signatures: Option<multisig::msg::ProofSignatures> =
+                deps.querier.query_wasm_smart(
+                    multisig,
+                    &multisig::msg::QueryMsg::ProofSignatures {
+                        session_id: multisig_session_id,
+                    },
+                )?;
+
+            let execute_data = proof_signatures
+                .map(|proof_signatures| {
+                    crate::evm::encode_execute_data(&domain_separator, proof_signatures, &payload)
+                })
+                .transpose()?;
+
+            to_json_binary(&execute_data)?
+        }
         QueryMsg::ValidateAddress { address } => {
             crate::evm::validate_address(&address)?;
 
@@ -49,7 +61,6 @@ pub fn query(_deps: Deps, _env: Env, msg: QueryMsg) -> Result<Binary, ContractEr
             domain_separator,
             verifier_set,
             payload,
-            full_message_payloads: _, // we don't need this here
         } => to_json_binary(&HexBinary::from(crate::evm::payload_digest(
             &domain_separator,
             &verifier_set,

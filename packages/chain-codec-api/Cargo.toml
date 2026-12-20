@@ -15,6 +15,7 @@ error-stack = { workspace = true }
 msgs-derive = { workspace = true }
 multisig = { workspace = true, features = ["library"] }
 multisig-prover-api = { workspace = true }
+router-api = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

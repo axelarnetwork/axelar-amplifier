@@ -1,32 +1,29 @@
 use axelar_wasm_std::hash::Hash;
 use cosmwasm_schema::cw_serde;
 use multisig::key::KeyType;
-use multisig::msg::SignerWithSig;
-use multisig::verifier_set::VerifierSet;
-use multisig_prover_api::payload::Payload;
+use multisig::stored::StoredVerifierSet;
 
-use crate::msg::{FullMessagePayloads, QueryMsg};
+use crate::msg::{PayloadWithKeyDigests, QueryMsg};
 
 #[derive(thiserror::Error)]
 #[cw_serde]
 pub enum ClientError {
-    #[error("failed to encode execution data. verifier_set: {verifier_set:?}, signers: {signers:?}, payload: {payload:?}")]
+    #[error("failed to encode execution data. multisig session {multisig_session_id} of {multisig}, payload: {payload:?}")]
     EncodeExecData {
         domain_separator: Hash,
-        verifier_set: VerifierSet,
-        signers: Vec<SignerWithSig>,
-        payload: Payload,
+        multisig: String,
+        multisig_session_id: cosmwasm_std::Uint64,
+        payload: PayloadWithKeyDigests,
     },
     #[error("failed to validate address: {address}")]
     ValidateAddress { address: String },
     #[error("chain codec does not support key type {key_type}")]
     ValidateKeyType { key_type: KeyType },
-    #[error("failed to get payload digest. verifier_set: {verifier_set:?}, payload: {payload:?}, full_message_payloads: {full_message_payloads:?}")]
+    #[error("failed to get payload digest. verifier_set: {verifier_set:?}, payload: {payload:?}")]
     PayloadDigest {
         domain_separator: Hash,
-        verifier_set: VerifierSet,
-        payload: Payload,
-        full_message_payloads: FullMessagePayloads,
+        verifier_set: StoredVerifierSet,
+        payload: PayloadWithKeyDigests,
     },
 }
 
@@ -35,13 +32,13 @@ impl ClientError {
         match value {
             QueryMsg::EncodeExecData {
                 domain_separator,
-                verifier_set,
-                signers,
+                multisig,
+                multisig_session_id,
                 payload,
             } => ClientError::EncodeExecData {
                 domain_separator,
-                verifier_set,
-                signers,
+                multisig,
+                multisig_session_id,
                 payload,
             },
             QueryMsg::ValidateAddress { address } => ClientError::ValidateAddress { address },
@@ -50,12 +47,10 @@ impl ClientError {
                 domain_separator,
                 verifier_set,
                 payload,
-                full_message_payloads,
             } => ClientError::PayloadDigest {
                 domain_separator,
                 verifier_set,
                 payload,
-                full_message_payloads,
             },
         }
     }
@@ -94,9 +89,8 @@ mod tests {
     fn for_query_payload_digest() {
         let query = QueryMsg::PayloadDigest {
             domain_separator: [0u8; 32],
-            verifier_set: dummy_verifier_set(),
-            payload: Payload::Messages(vec![]),
-            full_message_payloads: FullMessagePayloads::NotSupported,
+            verifier_set: (&dummy_verifier_set()).into(),
+            payload: (&Payload::Messages(vec![])).into(),
         };
 
         let err = ClientError::for_query(query);

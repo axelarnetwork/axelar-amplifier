@@ -1,7 +1,7 @@
 use axelar_wasm_std::address::AddressFormat;
 use axelar_wasm_std::hash::Hash;
 use chain_codec_api::error::Error;
-use chain_codec_api::Payload;
+use chain_codec_api::msg::PayloadWithKeyDigests;
 use cosmwasm_std::HexBinary;
 use error_stack::{Result, ResultExt};
 use ethers_contract::contract::EthCall;
@@ -12,8 +12,8 @@ use evm_gateway::{
 use itertools::Itertools;
 use k256::ecdsa::RecoveryId;
 use multisig::key::Signature;
-use multisig::msg::SignerWithSig;
-use multisig::verifier_set::VerifierSet;
+use multisig::msg::{ProofSignatures, SignerWithSig};
+use multisig::stored::StoredVerifierSet;
 use sha3::{Digest, Keccak256};
 
 const PREFIX: &str = "\x19Ethereum Signed Message:\n96";
@@ -30,17 +30,17 @@ pub fn validate_address(address: &str) -> Result<(), axelar_wasm_std::address::E
     axelar_wasm_std::address::validate_address(address, &AddressFormat::Eip55)
 }
 
-fn command_type_from_payload(payload: &Payload) -> CommandType {
+fn command_type_from_payload(payload: &PayloadWithKeyDigests) -> CommandType {
     match payload {
-        Payload::Messages(_) => CommandType::ApproveMessages,
-        Payload::VerifierSet(_) => CommandType::RotateSigners,
+        PayloadWithKeyDigests::Messages(_) => CommandType::ApproveMessages,
+        PayloadWithKeyDigests::VerifierSet(_) => CommandType::RotateSigners,
     }
 }
 
 pub fn payload_digest(
     domain_separator: &Hash,
-    signer: &VerifierSet,
-    payload: &Payload,
+    signer: &StoredVerifierSet,
+    payload: &PayloadWithKeyDigests,
 ) -> Result<Hash, Error> {
     let signer_hash = WeightedSigners::try_from(signer)
         .map(|signers| signers.hash())
@@ -60,11 +60,11 @@ pub fn payload_digest(
     Ok(Keccak256::digest(unsigned).into())
 }
 
-pub fn encode_payload(payload: &Payload) -> Result<Vec<u8>, Error> {
+pub fn encode_payload(payload: &PayloadWithKeyDigests) -> Result<Vec<u8>, Error> {
     let command_type = command_type_from_payload(payload).into();
 
     match payload {
-        Payload::Messages(messages) => {
+        PayloadWithKeyDigests::Messages(messages) => {
             let messages = messages
                 .iter()
                 .map(Message::try_from)
@@ -74,7 +74,7 @@ pub fn encode_payload(payload: &Payload) -> Result<Vec<u8>, Error> {
 
             Ok(abi_encode(&[command_type, Token::Array(messages)]))
         }
-        Payload::VerifierSet(verifier_set) => Ok(abi_encode(&[
+        PayloadWithKeyDigests::VerifierSet(verifier_set) => Ok(abi_encode(&[
             command_type,
             Token::Tuple(
                 WeightedSigners::try_from(verifier_set)
@@ -85,21 +85,25 @@ pub fn encode_payload(payload: &Payload) -> Result<Vec<u8>, Error> {
     }
 }
 
+/// Encodes the proof of the signatures the multisig contract picked for it (see
+/// [multisig::msg::QueryMsg::ProofSignatures])
 pub fn encode_execute_data(
     domain_separator: &Hash,
-    verifier_set: &VerifierSet,
-    signers: Vec<SignerWithSig>,
-    payload: &Payload,
+    proof_signatures: ProofSignatures,
+    payload: &PayloadWithKeyDigests,
 ) -> error_stack::Result<HexBinary, Error> {
+    let verifier_set = proof_signatures.verifier_set;
     let signers = to_recoverable(
-        payload_digest(domain_separator, verifier_set, payload)?,
-        signers,
+        payload_digest(domain_separator, &verifier_set, payload)?,
+        proof_signatures.signers,
     );
 
+    let verifier_set =
+        WeightedSigners::try_from(&verifier_set).change_context(Error::InvalidVerifierSet)?;
     let proof = Proof::new(verifier_set, signers).change_context(Error::Proof)?;
 
     let (selector, encoded) = match payload {
-        Payload::Messages(messages) => {
+        PayloadWithKeyDigests::Messages(messages) => {
             let messages: Vec<_> = messages
                 .iter()
                 .map(Message::try_from)
@@ -111,7 +115,7 @@ pub fn encode_execute_data(
                 abi_encode(&ApproveMessagesCall { messages, proof }.into_tokens()),
             )
         }
-        Payload::VerifierSet(new_verifier_set) => {
+        PayloadWithKeyDigests::VerifierSet(new_verifier_set) => {
             let new_signers = WeightedSigners::try_from(new_verifier_set)
                 .change_context(Error::InvalidVerifierSet)?;
 
@@ -163,27 +167,29 @@ mod tests {
     use assert_ok::assert_ok;
     use axelar_wasm_std::nonempty;
     use axelar_wasm_std::snapshot::Participant;
+    use chain_codec_api::msg::QueryMsg;
     use chain_codec_api::Payload;
-    use cosmwasm_std::testing::MockApi;
-    use cosmwasm_std::HexBinary;
-    use cosmwasm_std::Uint128;
+    use cosmwasm_std::testing::{mock_dependencies, mock_env, MockApi};
+    use cosmwasm_std::{
+        from_json, to_json_binary, ContractResult, HexBinary, SystemResult, Uint128, Uint64,
+        WasmQuery,
+    };
     use elliptic_curve::consts::U32;
     use ethers_core::abi::AbiDecode;
-    use ethers_core::types::Address;
-    use ethers_core::types::Signature as EthersSignature;
-    use evm_gateway::evm_address;
-    use evm_gateway::ApproveMessagesCall;
+    use ethers_core::types::{Address, Signature as EthersSignature};
+    use evm_gateway::{evm_address, ApproveMessagesCall};
     use generic_array::GenericArray;
     use hex::FromHex;
     use itertools::Itertools;
     use k256::ecdsa::{RecoveryId, Signature as K256Signature};
     use ml_dsa::{Keypair, MlDsa65, Seed, Signer as _, SigningKey};
     use multisig::key::{KeyType, KeyTyped, PublicKey, Signature};
-    use multisig::msg::{Signer, SignerWithSig};
+    use multisig::msg::{ProofSignatures, Signer, SignerWithSig};
+    use multisig::stored::{StoredPublicKey, StoredVerifierSet};
     use multisig::verifier_set::VerifierSet;
     use sha3::{Digest, Keccak256};
 
-    use super::{command_type_from_payload, encode_execute_data, payload_digest, CommandType};
+    use super::{command_type_from_payload, CommandType};
     use crate::test::test_data::{
         curr_verifier_set, domain_separator, messages, new_verifier_set, verifier_set_from_pub_keys,
     };
@@ -192,13 +198,13 @@ mod tests {
     fn command_type_from_payload_works() {
         let payload = Payload::Messages(vec![]);
         assert_eq!(
-            command_type_from_payload(&payload),
+            command_type_from_payload(&(&payload).into()),
             CommandType::ApproveMessages
         );
 
         let payload = Payload::VerifierSet(new_verifier_set());
         assert_eq!(
-            command_type_from_payload(&payload),
+            command_type_from_payload(&(&payload).into()),
             CommandType::RotateSigners
         );
     }
@@ -459,5 +465,99 @@ mod tests {
                 signer.with_sig(Signature::try_from((signer.pub_key.key_type(), sig)).unwrap())
             })
             .collect()
+    }
+
+    /// [super::payload_digest] of full verifier sets
+    fn payload_digest(
+        domain_separator: &axelar_wasm_std::hash::Hash,
+        verifier_set: &VerifierSet,
+        payload: &Payload,
+    ) -> error_stack::Result<axelar_wasm_std::hash::Hash, chain_codec_api::error::Error> {
+        super::payload_digest(domain_separator, &verifier_set.into(), &payload.into())
+    }
+
+    /// [super::encode_execute_data] of the given signers of a full verifier set
+    fn encode_execute_data(
+        domain_separator: &axelar_wasm_std::hash::Hash,
+        verifier_set: &VerifierSet,
+        signers: Vec<SignerWithSig>,
+        payload: &Payload,
+    ) -> error_stack::Result<HexBinary, chain_codec_api::error::Error> {
+        super::encode_execute_data(
+            domain_separator,
+            ProofSignatures {
+                verifier_set: verifier_set.into(),
+                signers,
+            },
+            &payload.into(),
+        )
+    }
+
+    #[test]
+    fn payload_digest_rejects_malformed_key_digests() {
+        let mut verifier_set = StoredVerifierSet::from(&curr_verifier_set());
+        verifier_set.signers.values_mut().next().unwrap().pub_key =
+            StoredPublicKey::MlDsa65Keccak256(HexBinary::from(vec![1u8; 31]));
+
+        assert!(super::payload_digest(
+            &domain_separator(),
+            &verifier_set,
+            &(&Payload::Messages(messages())).into(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn encode_exec_data_asks_multisig_for_the_proof_signatures() {
+        let verifier_set = curr_verifier_set();
+        let payload = Payload::Messages(messages());
+        let sigs: Vec<_> = vec![
+            "756473c3061df7ea3fef7c52e0e875dca2c93f08ce4f1d33e694d64c713a56842017d92f0a1b796afe1c5343677ff261a072fb210ff3d43cc2784c0774d4da7b1b",
+            "5bdad2b95e700283402392a2f5878d185f92d588a6b4868460977c4f06f4216f0452c2e215c2878fe6e146db5b74f278716a99b418c6b2cb1d812ad28e686cd81c",
+            "4c9c52a99a3941a384c4a80b3c5a14c059020d3d2f29be210717bdb9270ed55937fcec824313c90c198188ea8eb3b47c2bafe5e96c11f79ec793d589358024191b",
+        ].into_iter().map(|sig| HexBinary::from_hex(sig).unwrap()).collect();
+        let signers = signers_with_sigs(verifier_set.signers.values(), sigs);
+        let multisig = MockApi::default().addr_make("multisig").to_string();
+
+        let encode = |answer: Option<ProofSignatures>| {
+            let mut deps = mock_dependencies();
+            let expected = multisig.clone();
+            deps.querier.update_wasm(move |query| match query {
+                WasmQuery::Smart { contract_addr, msg } if *contract_addr == expected => {
+                    assert_eq!(
+                        from_json::<multisig::msg::QueryMsg>(msg).unwrap(),
+                        multisig::msg::QueryMsg::ProofSignatures {
+                            session_id: Uint64::new(7)
+                        }
+                    );
+                    SystemResult::Ok(ContractResult::Ok(to_json_binary(&answer).unwrap()))
+                }
+                _ => panic!("unexpected query {query:?}"),
+            });
+
+            let msg = QueryMsg::EncodeExecData {
+                domain_separator: domain_separator(),
+                multisig: multisig.clone(),
+                multisig_session_id: Uint64::new(7),
+                payload: (&payload).into(),
+            };
+            let response = crate::contract::query(deps.as_ref(), mock_env(), msg).unwrap();
+            from_json::<Option<HexBinary>>(response).unwrap()
+        };
+
+        let answer = ProofSignatures {
+            verifier_set: (&verifier_set).into(),
+            signers: signers.clone(),
+        };
+        assert_eq!(
+            encode(Some(answer)),
+            Some(assert_ok!(encode_execute_data(
+                &domain_separator(),
+                &verifier_set,
+                signers,
+                &payload
+            )))
+        );
+        assert_eq!(encode(None), None);
     }
 }

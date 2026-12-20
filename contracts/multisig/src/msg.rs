@@ -8,6 +8,7 @@ use router_api::ChainName;
 
 pub use crate::contract::MigrateMsg;
 use crate::key::{KeyType, PublicKey, Signature};
+use crate::stored::StoredVerifierSet;
 use crate::verifier_set::VerifierSet;
 
 #[cw_serde]
@@ -91,6 +92,16 @@ pub enum QueryMsg {
     #[returns(crate::multisig::Multisig)]
     Multisig { session_id: Uint64 },
 
+    /// The signatures a proof of the session needs: the fewest signers that reach the threshold
+    /// (see [crate::multisig::Multisig::optimize_signatures]), with their public keys and
+    /// signatures. `None` while the session is pending.
+    ///
+    /// Chain codecs ask this to encode a proof without loading the whole session: the verifier set
+    /// comes with ML-DSA-65 keys as keccak256 digests, and only the signers in the proof bring
+    /// their keys and signatures.
+    #[returns(Option<ProofSignatures>)]
+    ProofSignatures { session_id: Uint64 },
+
     #[returns(VerifierSet)]
     VerifierSet { verifier_set_id: String },
 
@@ -111,6 +122,15 @@ pub enum QueryMsg {
 
     #[returns(SigningParameters)]
     SigningParameters,
+}
+
+/// See [QueryMsg::ProofSignatures]
+#[cw_serde]
+pub struct ProofSignatures {
+    /// The session's verifier set, with ML-DSA-65 public keys as keccak256 digests
+    pub verifier_set: StoredVerifierSet,
+    /// The fewest signers whose weight reaches the threshold, heaviest first
+    pub signers: Vec<SignerWithSig>,
 }
 
 #[cw_serde]
