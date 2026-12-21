@@ -10,9 +10,9 @@ use ethers_core::abi::{encode, Tokenize};
 use ethers_core::types::{Address, Bytes, U256};
 use ethers_core::utils::public_key_to_address;
 use k256::ecdsa::VerifyingKey;
+use multisig::compact::{CompactPublicKey, CompactSigner, CompactVerifierSet};
 use multisig::key::{PublicKey, Signature};
 use multisig::msg::{Signer, SignerWithSig};
-use multisig::stored::{StoredPublicKey, StoredSigner, StoredVerifierSet};
 use multisig::verifier_set::VerifierSet;
 use router_api::Message as RouterMessage;
 use sha3::{Digest, Keccak256};
@@ -48,12 +48,12 @@ impl TryFrom<&VerifierSet> for WeightedSigners {
     }
 }
 
-/// The same as for the [VerifierSet] the stored set was made of: a signer's address in the gateway
-/// is derived from the keccak256 digest of its ML-DSA-65 key, which the stored set holds.
-impl TryFrom<&StoredVerifierSet> for WeightedSigners {
+/// The same as for the [VerifierSet] the compact set was made of: a signer's address in the gateway
+/// is derived from the keccak256 digest of its ML-DSA-65 key, which the compact set holds.
+impl TryFrom<&CompactVerifierSet> for WeightedSigners {
     type Error = Report<Error>;
 
-    fn try_from(verifier_set: &StoredVerifierSet) -> Result<Self, Self::Error> {
+    fn try_from(verifier_set: &CompactVerifierSet) -> Result<Self, Self::Error> {
         let mut signers: Vec<_> = verifier_set
             .signers
             .values()
@@ -70,20 +70,20 @@ impl TryFrom<&StoredVerifierSet> for WeightedSigners {
     }
 }
 
-impl TryFrom<&StoredSigner> for WeightedSigner {
+impl TryFrom<&CompactSigner> for WeightedSigner {
     type Error = Report<Error>;
 
-    fn try_from(signer: &StoredSigner) -> Result<Self, Self::Error> {
+    fn try_from(signer: &CompactSigner) -> Result<Self, Self::Error> {
         let signer_address = match &signer.pub_key {
-            StoredPublicKey::Ecdsa(pub_key) => evm_address(&PublicKey::Ecdsa(pub_key.clone()))?,
-            StoredPublicKey::MlDsa65Keccak256(digest) if digest.len() == 32 => {
+            CompactPublicKey::Ecdsa(pub_key) => evm_address(&PublicKey::Ecdsa(pub_key.clone()))?,
+            CompactPublicKey::MlDsa65Keccak256(digest) if digest.len() == 32 => {
                 Address::from_slice(&digest[12..])
             }
-            StoredPublicKey::MlDsa65Keccak256(_) => {
+            CompactPublicKey::MlDsa65Keccak256(_) => {
                 return Err(Error::InvalidPublicKey)
                     .attach_printable("expect a 32-byte ML-DSA-65 key digest")
             }
-            StoredPublicKey::Ed25519(_) => {
+            CompactPublicKey::Ed25519(_) => {
                 return Err(Error::InvalidPublicKey)
                     .attach_printable("expect ECDSA or ML-DSA-65 public key")
             }

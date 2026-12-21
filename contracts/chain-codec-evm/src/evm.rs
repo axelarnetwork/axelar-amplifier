@@ -11,9 +11,9 @@ use evm_gateway::{
 };
 use itertools::Itertools;
 use k256::ecdsa::RecoveryId;
+use multisig::compact::CompactVerifierSet;
 use multisig::key::Signature;
 use multisig::msg::{ProofSignatures, SignerWithSig};
-use multisig::stored::StoredVerifierSet;
 use sha3::{Digest, Keccak256};
 
 const PREFIX: &str = "\x19Ethereum Signed Message:\n96";
@@ -39,7 +39,7 @@ fn command_type_from_payload(payload: &PayloadWithKeyDigests) -> CommandType {
 
 pub fn payload_digest(
     domain_separator: &Hash,
-    signer: &StoredVerifierSet,
+    signer: &CompactVerifierSet,
     payload: &PayloadWithKeyDigests,
 ) -> Result<Hash, Error> {
     let signer_hash = WeightedSigners::try_from(signer)
@@ -183,9 +183,9 @@ mod tests {
     use itertools::Itertools;
     use k256::ecdsa::{RecoveryId, Signature as K256Signature};
     use ml_dsa::{Keypair, MlDsa65, Seed, Signer as _, SigningKey};
+    use multisig::compact::{CompactPublicKey, CompactVerifierSet};
     use multisig::key::{KeyType, KeyTyped, PublicKey, Signature};
     use multisig::msg::{ProofSignatures, Signer, SignerWithSig};
-    use multisig::stored::{StoredPublicKey, StoredVerifierSet};
     use multisig::verifier_set::VerifierSet;
     use sha3::{Digest, Keccak256};
 
@@ -495,9 +495,9 @@ mod tests {
 
     #[test]
     fn payload_digest_rejects_malformed_key_digests() {
-        let mut verifier_set = StoredVerifierSet::from(&curr_verifier_set());
+        let mut verifier_set = CompactVerifierSet::from(&curr_verifier_set());
         verifier_set.signers.values_mut().next().unwrap().pub_key =
-            StoredPublicKey::MlDsa65Keccak256(HexBinary::from(vec![1u8; 31]));
+            CompactPublicKey::MlDsa65Keccak256(HexBinary::from(vec![1u8; 31]));
 
         assert!(super::payload_digest(
             &domain_separator(),

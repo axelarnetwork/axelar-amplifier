@@ -1,8 +1,8 @@
 use axelar_wasm_std::hash::Hash;
 use cosmwasm_schema::{cw_serde, QueryResponses};
 use cosmwasm_std::HexBinary;
+use multisig::compact::CompactVerifierSet;
 use multisig::key::KeyType;
-use multisig::stored::StoredVerifierSet;
 use multisig::verifier_set::VerifierSet;
 use multisig_prover_api::payload::Payload;
 use router_api::Message;
@@ -62,17 +62,17 @@ pub enum QueryMsg {
         #[serde(with = "axelar_wasm_std::hex")]
         #[schemars(with = "String")]
         domain_separator: Hash,
-        verifier_set: StoredVerifierSet,
+        verifier_set: CompactVerifierSet,
         payload: PayloadWithKeyDigests,
     },
 }
 
 /// [Payload] with the ML-DSA-65 public keys of a verifier set replaced by their keccak256 digest,
-/// as in [StoredVerifierSet]
+/// as in [CompactVerifierSet]
 #[cw_serde]
 pub enum PayloadWithKeyDigests {
     Messages(Vec<Message>),
-    VerifierSet(StoredVerifierSet),
+    VerifierSet(CompactVerifierSet),
 }
 
 impl From<&Payload> for PayloadWithKeyDigests {

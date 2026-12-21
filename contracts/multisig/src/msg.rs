@@ -6,9 +6,9 @@ use cosmwasm_std::{Addr, HexBinary, Uint128, Uint64};
 use msgs_derive::Permissions;
 use router_api::ChainName;
 
+use crate::compact::CompactVerifierSet;
 pub use crate::contract::MigrateMsg;
 use crate::key::{KeyType, PublicKey, Signature};
-use crate::stored::StoredVerifierSet;
 use crate::verifier_set::VerifierSet;
 
 #[cw_serde]
@@ -128,7 +128,7 @@ pub enum QueryMsg {
 #[cw_serde]
 pub struct ProofSignatures {
     /// The session's verifier set, with ML-DSA-65 public keys as keccak256 digests
-    pub verifier_set: StoredVerifierSet,
+    pub verifier_set: CompactVerifierSet,
     /// The fewest signers whose weight reaches the threshold, heaviest first
     pub signers: Vec<SignerWithSig>,
 }

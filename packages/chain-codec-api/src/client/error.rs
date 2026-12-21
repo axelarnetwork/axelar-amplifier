@@ -1,7 +1,7 @@
 use axelar_wasm_std::hash::Hash;
 use cosmwasm_schema::cw_serde;
+use multisig::compact::CompactVerifierSet;
 use multisig::key::KeyType;
-use multisig::stored::StoredVerifierSet;
 
 use crate::msg::{PayloadWithKeyDigests, QueryMsg};
 
@@ -22,7 +22,7 @@ pub enum ClientError {
     #[error("failed to get payload digest. verifier_set: {verifier_set:?}, payload: {payload:?}")]
     PayloadDigest {
         domain_separator: Hash,
-        verifier_set: StoredVerifierSet,
+        verifier_set: CompactVerifierSet,
         payload: PayloadWithKeyDigests,
     },
 }

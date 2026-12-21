@@ -31,7 +31,7 @@ pub fn proof_signatures(deps: Deps, session_id: Uint64) -> StdResult<Option<Proo
 
     let multisig = multisig(deps, session_id)?;
     Ok(Some(ProofSignatures {
-        verifier_set: crate::stored::StoredVerifierSet::from(&multisig.verifier_set),
+        verifier_set: crate::compact::CompactVerifierSet::from(&multisig.verifier_set),
         signers: multisig.optimize_signatures(),
     }))
 }

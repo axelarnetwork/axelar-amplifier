@@ -1,5 +1,6 @@
 mod client;
 pub use client::Client;
+pub mod compact;
 pub mod contract;
 pub mod error;
 pub mod events;
@@ -8,7 +9,6 @@ pub mod msg;
 pub mod multisig;
 mod signing;
 mod state;
-pub mod stored;
 pub mod types;
 pub mod verifier_set;
 

@@ -2,8 +2,8 @@ use axelar_wasm_std::hash::Hash;
 use cosmwasm_std::{Empty, HexBinary};
 pub use error::ClientError;
 use error_stack::{Result, ResultExt};
+use multisig::compact::CompactVerifierSet;
 use multisig::key::KeyType;
-use multisig::stored::StoredVerifierSet;
 use multisig::verifier_set::VerifierSet;
 use multisig_prover_api::payload::Payload;
 
@@ -25,7 +25,7 @@ impl Client<'_> {
     pub fn payload_digest(
         &self,
         domain_separator: Hash,
-        verifier_set: StoredVerifierSet,
+        verifier_set: CompactVerifierSet,
         payload: PayloadWithKeyDigests,
     ) -> Result<HexBinary, ClientError> {
         let msg = QueryMsg::PayloadDigest {
