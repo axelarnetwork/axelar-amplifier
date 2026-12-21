@@ -64,8 +64,8 @@ in `ExecuteMsg::StartSigningSession` can be set by the prover to specify a custo
 custom contract must implement the following interface defined in `packages/signature-verifier-api`:
 
 ```Rust
-pub enum QueryMsg {
-    #[returns(bool)]
+pub enum ExecuteMsg {
+    #[permission(Any)]
     VerifySignature {
         signature: HexBinary,
         message: HexBinary,
@@ -76,9 +76,13 @@ pub enum QueryMsg {
 }
 ```
 
-In case a custom verification contract is specified, when a signature is submitted, the multisig contract will call
-the `VerifySignature` query on the custom contract to verify the signature, which in turn should return `true` if the
-signature is valid or `false` otherwise.
+In case a custom verification contract is specified, the multisig contract does not verify submitted signatures
+itself. When a signature is submitted, it sends the `VerifySignature` message to the custom contract in the same
+transaction. The custom contract must return an error if the signature is invalid, which reverts the whole
+`SubmitSignature` transaction. If the message succeeds, the signature is accepted.
+
+The package also defines a `VerifySignature` query that returns `true` or `false`. The multisig contract does not
+call it.
 
 ```mermaid
 sequenceDiagram
@@ -89,8 +93,8 @@ participant SignatureVerifier
 end
 
 Signers->>+Multisig: ExecuteMsg::SubmitSignature
-Multisig->>SignatureVerifier: QueryMsg::VerifySignature
-SignatureVerifier->>Multisig: returns true/false
+Multisig->>SignatureVerifier: ExecuteMsg::VerifySignature
+Note over Multisig,SignatureVerifier: An error reverts SubmitSignature
 deactivate Multisig
 ```
 
