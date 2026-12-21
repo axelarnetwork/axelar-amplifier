@@ -108,6 +108,9 @@ pub fn query(
         QueryMsg::VerifierSetStatus(new_verifier_set) => to_json_binary(
             &query::verifier_set_status(deps, &new_verifier_set, env.block.height)?,
         ),
+        QueryMsg::VerifierSetStatusById { verifier_set_id } => to_json_binary(
+            &query::verifier_set_status_by_id(deps, &verifier_set_id, env.block.height)?,
+        ),
         QueryMsg::VotingParameters => to_json_binary(&query::voting_parameters(deps)?),
         QueryMsg::PollByMessage { message } => {
             to_json_binary(&query::poll_by_message(deps, message)?)
@@ -1095,6 +1098,158 @@ mod test {
         )
         .unwrap();
         assert_eq!(res, VerificationStatus::SucceededOnSourceChain);
+    }
+
+    fn ml_dsa_65_verifier_set(signers: u8) -> multisig::verifier_set::VerifierSet {
+        let participants = (0..signers)
+            .map(|i| {
+                (
+                    axelar_wasm_std::Participant {
+                        address: MockApi::default().addr_make(&format!("signer{i}")),
+                        weight: Uint128::one().try_into().unwrap(),
+                    },
+                    multisig::key::PublicKey::try_from((
+                        KeyType::MlDsa65,
+                        cosmwasm_std::HexBinary::from(vec![i; 1952]),
+                    ))
+                    .unwrap(),
+                )
+            })
+            .collect();
+
+        multisig::verifier_set::VerifierSet::new(participants, u128::from(signers).into(), 1)
+    }
+
+    fn verifier_set_status_by_id(
+        deps: Deps,
+        verifier_set_id: String,
+    ) -> Result<VerificationStatus, axelar_wasm_std::error::ContractError> {
+        query(
+            deps,
+            mock_env(),
+            QueryMsg::VerifierSetStatusById { verifier_set_id },
+        )
+        .map(|res| from_json(res).unwrap())
+    }
+
+    #[test]
+    fn should_confirm_ml_dsa_65_verifier_set_by_id() {
+        let msg_id_format = MessageIdFormat::HexTxHashAndEventIndex;
+        let verifiers = verifiers(2);
+        let mut deps = setup(verifiers.clone(), &msg_id_format);
+
+        // 50 ML-DSA-65 keys are 195 KB as hex, more than one storage value holds
+        let verifier_set = ml_dsa_65_verifier_set(50);
+        assert!(cosmwasm_std::to_json_vec(&verifier_set).unwrap().len() > 128 * 1024);
+
+        assert_eq!(
+            verifier_set_status_by_id(deps.as_ref(), verifier_set.id()).unwrap(),
+            VerificationStatus::Unknown
+        );
+
+        assert_ok!(execute(
+            deps.as_mut(),
+            mock_env(),
+            message_info(&cosmos_addr!(SENDER), &[]),
+            ExecuteMsg::VerifyVerifierSet {
+                message_id: message_id("id", 0, &msg_id_format),
+                new_verifier_set: verifier_set.clone(),
+            },
+        ));
+
+        let stored = crate::state::poll_verifier_sets()
+            .load(&deps.storage, &verifier_set.hash())
+            .unwrap();
+        assert!(cosmwasm_std::to_json_vec(&stored).unwrap().len() < 16 * 1024);
+        assert_eq!(
+            stored.content,
+            multisig::compact::CompactVerifierSet::from(&verifier_set)
+        );
+
+        assert_eq!(
+            verifier_set_status_by_id(deps.as_ref(), verifier_set.id()).unwrap(),
+            VerificationStatus::InProgress
+        );
+
+        for verifier in verifiers {
+            assert_ok!(execute(
+                deps.as_mut(),
+                mock_env(),
+                message_info(&verifier.address, &[]),
+                ExecuteMsg::Vote {
+                    poll_id: 1u64.into(),
+                    votes: vec![Vote::SucceededOnChain],
+                },
+            ));
+        }
+        assert_ok!(execute(
+            deps.as_mut(),
+            mock_env_expired(),
+            message_info(&cosmos_addr!(SENDER), &[]),
+            ExecuteMsg::EndPoll {
+                poll_id: 1u64.into(),
+            },
+        ));
+
+        assert_eq!(
+            verifier_set_status_by_id(deps.as_ref(), verifier_set.id()).unwrap(),
+            VerificationStatus::SucceededOnSourceChain
+        );
+        let by_content: VerificationStatus = from_json(
+            query(
+                deps.as_ref(),
+                mock_env(),
+                QueryMsg::VerifierSetStatus(verifier_set.clone()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(by_content, VerificationStatus::SucceededOnSourceChain);
+
+        let poll: crate::msg::PollResponse = from_json(
+            query(
+                deps.as_ref(),
+                mock_env(),
+                QueryMsg::Poll {
+                    poll_id: 1u64.into(),
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            poll.data,
+            crate::msg::PollData::VerifierSet(multisig::compact::CompactVerifierSet::from(
+                &verifier_set
+            ))
+        );
+
+        // another set is unknown, and an id that is no hash is an error
+        assert_eq!(
+            verifier_set_status_by_id(deps.as_ref(), ml_dsa_65_verifier_set(49).id()).unwrap(),
+            VerificationStatus::Unknown
+        );
+        assert!(verifier_set_status_by_id(deps.as_ref(), "abcd".to_string()).is_err());
+        assert!(verifier_set_status_by_id(deps.as_ref(), "not hex".to_string()).is_err());
+    }
+
+    #[test]
+    fn ecdsa_verifier_set_poll_content_is_stored_as_before() {
+        let verifier_set = build_verifier_set(KeyType::Ecdsa, &ecdsa_test_data::signers());
+
+        let stored = crate::state::PollContent::<multisig::compact::CompactVerifierSet>::new(
+            &verifier_set,
+            7u64.into(),
+        );
+        let before = crate::state::PollContent {
+            content: verifier_set.clone(),
+            poll_id: 7u64.into(),
+            index_in_poll: 0,
+        };
+        assert_eq!(
+            cosmwasm_std::to_json_vec(&stored).unwrap(),
+            cosmwasm_std::to_json_vec(&before).unwrap()
+        );
     }
 
     #[test]

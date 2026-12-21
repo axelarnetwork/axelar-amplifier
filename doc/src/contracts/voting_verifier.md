@@ -14,6 +14,12 @@ are a necessary component of the verifier set update flow.
 See [`update and confirm VerifierSet sequence diagram`](multisig_prover.md)
 for more details.
 
+A verifier set poll is found by the id of its verifier set (the hash of the full set), which the prover asks with
+`VerifierSetStatusById`: a query by the full set (`VerifierSetStatus`) would exceed the 64 KiB a contract may send in a
+query for a set of about 13 ML-DSA-65 signers or more. The poll stores the set with each ML-DSA-65 public key replaced by its
+keccak256 digest (`multisig::compact::CompactVerifierSet`), so that it fits in one storage value; the `Poll` query and the
+`quorum_reached` event return it in that form. Sets of other keys are stored and returned as before.
+
 ## Verifier graph
 
 ```mermaid

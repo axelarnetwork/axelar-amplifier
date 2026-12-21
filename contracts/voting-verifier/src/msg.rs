@@ -2,6 +2,7 @@ use axelar_wasm_std::voting::{PollId, PollStatus, Vote, WeightedPoll};
 use axelar_wasm_std::{nonempty, MajorityThreshold, VerificationStatus};
 use cosmwasm_schema::{cw_serde, QueryResponses};
 use msgs_derive::Permissions;
+use multisig::compact::CompactVerifierSet;
 use multisig::verifier_set::VerifierSet;
 use router_api::Message;
 pub use voting_verifier_api::msg::InstantiateMsg;
@@ -54,7 +55,7 @@ pub enum ExecuteMsg {
 #[cw_serde]
 pub enum PollData {
     Messages(Vec<Message>),
-    VerifierSet(VerifierSet),
+    VerifierSet(CompactVerifierSet),
 }
 #[cw_serde]
 pub struct PollResponse {
@@ -74,6 +75,9 @@ pub enum QueryMsg {
 
     #[returns(VerificationStatus)]
     VerifierSetStatus(VerifierSet),
+
+    #[returns(VerificationStatus)]
+    VerifierSetStatusById { verifier_set_id: String },
 
     #[returns(VotingParameters)]
     VotingParameters,

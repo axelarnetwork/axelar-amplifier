@@ -164,7 +164,7 @@ r--UpdateVerifierSet-->b
 b--ActiveVerifiers-->s
 b--RegisterVerifierSet-->m
 r--ConfirmVerifierSet-->b
-b--VerifierSetStatus-->v
+b--VerifierSetStatusById-->v
 ```
 
 ## Update and confirm VerifierSet sequence diagram
@@ -200,7 +200,7 @@ Verifier->>+External Gateway: look up SignersRotated event, verify event matches
 Verifier->>+Voting Verifier: ExecuteMsg::Vote
 Relayer->>+Voting Verifier: ExecuteMsg::EndPoll
 Relayer->>+Prover: ExecuteMsg::ConfirmVerifierSet
-Prover->>+Voting Verifier: QueryMsg::VerifierSetStatus
+Prover->>+Voting Verifier: QueryMsg::VerifierSetStatusById
 Voting Verifier-->>-Prover: true
 Prover->>+Multisig: ExecuteMsg::RegisterVerifierSet
 ```
@@ -222,6 +222,6 @@ Prover->>+Multisig: ExecuteMsg::RegisterVerifierSet
 12. The Verifiers then vote on whether the event matches the verifiers or not.
 13. The Relayer calls the Voting Verifier to end the poll and emit `PollEnded` event.
 14. Once the poll is completed, the Relayer calls the Prover to confirm if the `VerifierSet` was updated.
-15. The Prover queries the Voting Verifier to check if the `VerifierSet` is confirmed.
+15. The Prover queries the Voting Verifier, by the id of the `VerifierSet`, to check if it is confirmed.
 16. The Voting Verifier returns that the `VerifierSet` is confirmed.
 17. The Prover stores the `VerifierSet` in itself and in Multisig.

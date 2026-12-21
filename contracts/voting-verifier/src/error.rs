@@ -32,6 +32,9 @@ pub enum ContractError {
     #[error("invalid message id {0}")]
     InvalidMessageID(String),
 
+    #[error("invalid verifier set id {0}")]
+    InvalidVerifierSetId(String),
+
     #[error("poll not found")]
     PollNotFound,
 
