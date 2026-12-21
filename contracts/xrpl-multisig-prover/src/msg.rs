@@ -57,7 +57,8 @@ pub struct InstantiateMsg {
     /// Initial amount of XRP (in drops) locked in the XRPL multisig account
     /// to cover the reserve requirements and prover transaction fees.
     pub initial_fee_reserve: u64,
-    /// Number of available XRPL multisig tickets below which new tickets can be issued.
+    /// Number of XRPL multisig tickets that must be missing from the full pool of 250
+    /// before new tickets can be issued.
     pub ticket_count_threshold: u32,
     /// List of initial available tickets that can be used in new XRPL multisig transactions.
     pub available_tickets: Vec<u32>,

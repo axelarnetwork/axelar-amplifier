@@ -40,7 +40,7 @@ pub struct InstantiateMsg {
     pub initial_fee_reserve: u64,            // bootstrap budget
 
     // XRPL ticket pool bootstrap.
-    pub ticket_count_threshold: u32,         // refill the pool when available count drops below this
+    pub ticket_count_threshold: u32,         // refill the pool once this many of its 250 tickets are missing
     pub available_tickets: Vec<u32>,         // initial set of usable tickets
     pub next_sequence_number: u32,
     pub last_assigned_ticket_number: u32,
@@ -67,8 +67,8 @@ pub enum ExecuteMsg {
     // Credit a verified XRPLAddReservesMessage to FEE_RESERVE. Permission: Any.
     ConfirmAddReservesMessage { add_reserves_message: XRPLAddReservesMessage },
 
-    // Build an XRPL TicketCreate transaction. Permission: Any (the relayer calls when the
-    // pool drops below threshold; the contract decides internally how many to mint).
+    // Build an XRPL TicketCreate transaction. Permission: Any (the relayer calls once enough
+    // tickets are missing from the pool; the contract decides internally how many to mint).
     TicketCreate,
 
     // Build an XRPL TrustSet transaction for the multisig account to be able to hold
@@ -118,7 +118,8 @@ pub enum QueryMsg {
     // Look up the in-flight multisig session for a specific cc_id.
     MultisigSession { cc_id: CrossChainId },
 
-    // Recommends how many tickets the next TicketCreate should produce. 0 means no refill needed.
+    // Returns how many tickets the next TicketCreate would produce. Errors while fewer than
+    // ticket_count_threshold tickets are missing from the pool.
     TicketCreate,
 
     IsEnabled,
