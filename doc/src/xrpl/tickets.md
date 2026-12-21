@@ -51,7 +51,7 @@ At any point a set of **available tickets** is tracked by the prover: ticket num
   </div>
 </div>
 
-If the number of available tickets falls below a configurable threshold, the prover constructs a new `TicketCreate` transaction (see [Ticket creation flow](#ticket-creation-flow) below).
+Once the number of tickets missing from the pool reaches a configurable threshold (`ticket_count_threshold`), the prover constructs a new `TicketCreate` transaction (see [Ticket creation flow](#ticket-creation-flow) below).
 
 ### Ticket reuse under contention
 
@@ -125,11 +125,11 @@ This is safe because of how XRPL handles ticket consumption: only one of the tra
 
 ## Ticket creation flow
 
-XRPL limits the number of available tickets at any given time to **250**. When the size of the prover's ticket pool drops below a configurable threshold, a new `TicketCreate` transaction must be submitted to top it back up.
+XRPL limits the number of available tickets at any given time to **250**. Once at least `ticket_count_threshold` of those 250 tickets are missing from the prover's ticket pool, a new `TicketCreate` transaction can be submitted to top it back up.
 
 The flow:
 
-1. A `Payment` transaction is confirmed on the XRPL ledger (and observed on Axelar through the standard `ProverMessage` verification path), which reduces the number of available tickets below the creation threshold.
+1. A `Payment` transaction is confirmed on the XRPL ledger (and observed on Axelar through the standard `ProverMessage` verification path), which brings the number of tickets missing from the pool up to the creation threshold.
 2. The relayer requests a new `TicketCreate` transaction from the XRPL Multisig Prover.
 3. The prover serializes a `TicketCreate` that asks the ledger to create `250 - len(available_tickets)` new tickets. There may actually be fewer usable tickets on XRPL than the prover currently knows about (in-flight transactions that have not been confirmed yet on Axelar), but there can never be more, so this bound is safe.
 4. Axelar verifiers sign the new `TicketCreate` transaction through the standard multi-sign session.
