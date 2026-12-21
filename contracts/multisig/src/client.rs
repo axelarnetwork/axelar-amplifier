@@ -48,6 +48,7 @@ impl Error {
     fn for_query(value: QueryMsg) -> Self {
         match value {
             QueryMsg::Multisig { session_id } => Error::MultisigSession(session_id),
+            QueryMsg::ProofSignatures { session_id } => Error::MultisigSession(session_id),
             QueryMsg::VerifierSet { verifier_set_id } => Error::VerifierSet(verifier_set_id),
             QueryMsg::PublicKey {
                 verifier_address,
@@ -387,6 +388,9 @@ mod test {
                     })
                     .into())
                     .into(),
+                    QueryMsg::ProofSignatures { session_id: _ } => {
+                        Ok(to_json_binary(&None::<crate::msg::ProofSignatures>).into()).into()
+                    }
                     QueryMsg::VerifierSet { verifier_set_id: _ } => Ok(to_json_binary(
                         &build_verifier_set(KeyType::Ecdsa, &ecdsa_test_data::signers()),
                     )

@@ -56,12 +56,13 @@ pub enum ExecuteMsg {
 }
 
 pub enum QueryMsg {
-    /// Encodes the execute data for the target chain that the relayer will submit.
-    #[returns(HexBinary)]
+    /// Encodes the execute data for the target chain that the relayer will submit, for a signing
+    /// session of the multisig contract, or `None` while the session is pending.
+    #[returns(Option<HexBinary>)]
     EncodeExecData {
-        verifier_set: VerifierSet,
-        signers: Vec<SignerWithSig>,
-        payload: Payload,
+        multisig: String,
+        multisig_session_id: Uint64,
+        payload: PayloadWithKeyDigests,
     },
     /// This query must error if the address is malformed for the chain.
     /// Not erroring is interpreted as a successful validation.

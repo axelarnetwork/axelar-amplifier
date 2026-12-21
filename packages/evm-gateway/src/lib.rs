@@ -10,6 +10,7 @@ use ethers_core::abi::{encode, Tokenize};
 use ethers_core::types::{Address, Bytes, U256};
 use ethers_core::utils::public_key_to_address;
 use k256::ecdsa::VerifyingKey;
+use multisig::compact::{CompactPublicKey, CompactSigner, CompactVerifierSet};
 use multisig::key::{PublicKey, Signature};
 use multisig::msg::{Signer, SignerWithSig};
 use multisig::verifier_set::VerifierSet;
@@ -43,6 +44,54 @@ impl TryFrom<&VerifierSet> for WeightedSigners {
             signers,
             threshold: verifier_set.threshold.u128(),
             nonce: Uint256::from(verifier_set.created_at).to_be_bytes(),
+        })
+    }
+}
+
+/// The same as for the [VerifierSet] the compact set was made of: a signer's address in the gateway
+/// is derived from the keccak256 digest of its ML-DSA-65 key, which the compact set holds.
+impl TryFrom<&CompactVerifierSet> for WeightedSigners {
+    type Error = Report<Error>;
+
+    fn try_from(verifier_set: &CompactVerifierSet) -> Result<Self, Self::Error> {
+        let mut signers: Vec<_> = verifier_set
+            .signers
+            .values()
+            .map(WeightedSigner::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        signers.sort_by_key(|weighted_signer| weighted_signer.signer);
+
+        Ok(WeightedSigners {
+            signers,
+            threshold: verifier_set.threshold.u128(),
+            nonce: Uint256::from(verifier_set.created_at).to_be_bytes(),
+        })
+    }
+}
+
+impl TryFrom<&CompactSigner> for WeightedSigner {
+    type Error = Report<Error>;
+
+    fn try_from(signer: &CompactSigner) -> Result<Self, Self::Error> {
+        let signer_address = match &signer.pub_key {
+            CompactPublicKey::Ecdsa(pub_key) => evm_address(&PublicKey::Ecdsa(pub_key.clone()))?,
+            CompactPublicKey::MlDsa65Keccak256(digest) if digest.len() == 32 => {
+                Address::from_slice(&digest[12..])
+            }
+            CompactPublicKey::MlDsa65Keccak256(_) => {
+                return Err(Error::InvalidPublicKey)
+                    .attach_printable("expect a 32-byte ML-DSA-65 key digest")
+            }
+            CompactPublicKey::Ed25519(_) => {
+                return Err(Error::InvalidPublicKey)
+                    .attach_printable("expect ECDSA or ML-DSA-65 public key")
+            }
+        };
+
+        Ok(WeightedSigner {
+            signer: signer_address,
+            weight: signer.weight.u128(),
         })
     }
 }
@@ -94,11 +143,9 @@ impl TryFrom<&RouterMessage> for Message {
 impl Proof {
     /// Proof contains the entire verifier set and optimized signatures. Signatures are sorted in ascending order based on the signer's address.
     pub fn new(
-        verifier_set: &VerifierSet,
+        signers: WeightedSigners,
         mut signers_with_sigs: Vec<SignerWithSig>,
     ) -> Result<Self, Report<Error>> {
-        let signers = WeightedSigners::try_from(verifier_set)?;
-
         // The conversion from the public key to the EVM address must be successful,
         // otherwise WeightedSigners::try_from would have returned an error.
         signers_with_sigs.sort_by_key(|signer| {

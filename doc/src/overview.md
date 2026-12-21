@@ -124,7 +124,7 @@ sequenceDiagram
     Prover->>OutgoingGateway: OutgoingMessages([M1,M2])
     OutgoingGateway-->>Prover: [M1,M2]
     Prover->>Prover: create payload of [M1,M2]
-    Prover->>ChainCodec: PayloadDigest(payload)
+    Prover->>ChainCodec: PayloadDigest(verifier set, payload)
     ChainCodec-->>Prover: payload hash
     Prover->>Multisig: StartSigningSession(snapshot, payload hash)
     Multisig-->>Prover: multisig_session_id
@@ -132,8 +132,10 @@ sequenceDiagram
     Verifiers (ampd)->>Multisig: SubmitSignature(session_id, signature)
     Verifiers (ampd)->>Multisig: SubmitSignature(session_id, signature)
     Relayer->>Prover: Proof(multisig_session_id)
-    Prover->>Multisig: Multisig(session_id)
-    Multisig-->>Prover: signing session
+    Prover->>ChainCodec: EncodeExecData(session_id, payload)
+    ChainCodec->>Multisig: ProofSignatures(session_id)
+    Multisig-->>ChainCodec: signers of the proof, with signatures
+    ChainCodec-->>Prover: execute data
     Prover-->>Relayer: signed payload
 
 ```

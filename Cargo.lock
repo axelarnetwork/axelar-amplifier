@@ -1876,6 +1876,7 @@ dependencies = [
  "msgs-derive",
  "multisig",
  "multisig-prover-api",
+ "router-api",
  "thiserror 1.0.69",
 ]
 

@@ -3,7 +3,7 @@ use router_api::ChainName;
 
 use super::*;
 use crate::key::{KeyType, PublicKey};
-use crate::msg::SigningParameters;
+use crate::msg::{ProofSignatures, SigningParameters};
 use crate::multisig::Multisig;
 use crate::state::{chain_by_prover, load_pub_key, load_session_signatures, prover_by_chain};
 use crate::verifier_set::VerifierSet;
@@ -20,6 +20,20 @@ pub fn multisig(deps: Deps, session_id: Uint64) -> StdResult<Multisig> {
         verifier_set,
         signatures,
     })
+}
+
+pub fn proof_signatures(deps: Deps, session_id: Uint64) -> StdResult<Option<ProofSignatures>> {
+    // a pending session has no proof yet: answer before loading its verifier set and signatures
+    let session = SIGNING_SESSIONS.load(deps.storage, session_id.into())?;
+    if matches!(session.state, crate::types::MultisigState::Pending) {
+        return Ok(None);
+    }
+
+    let multisig = multisig(deps, session_id)?;
+    Ok(Some(ProofSignatures {
+        verifier_set: crate::compact::CompactVerifierSet::from(&multisig.verifier_set),
+        signers: multisig.optimize_signatures(),
+    }))
 }
 
 pub fn verifier_set(deps: Deps, verifier_set_id: String) -> StdResult<VerifierSet> {

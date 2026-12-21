@@ -1,10 +1,11 @@
 use axelar_wasm_std::hash::Hash;
 use cosmwasm_schema::{cw_serde, QueryResponses};
 use cosmwasm_std::HexBinary;
+use multisig::compact::CompactVerifierSet;
 use multisig::key::KeyType;
-use multisig::msg::SignerWithSig;
 use multisig::verifier_set::VerifierSet;
 use multisig_prover_api::payload::Payload;
+use router_api::Message;
 
 /// The instantiate message for a chain-codec contract. If you need to receive additional parameters,
 /// you can extend this struct using `#[serde(flatten)]` like this:
@@ -24,16 +25,19 @@ pub struct InstantiateMsg {}
 #[cw_serde]
 #[derive(QueryResponses)]
 pub enum QueryMsg {
-    /// Encodes the execute data for the target chain that the relayer will submit.
-    #[returns(HexBinary)]
+    /// Encodes the execute data for the target chain that the relayer will submit, for the signing
+    /// session `multisig_session_id` of the multisig contract `multisig`, or `None` while the
+    /// session is pending. The chain codec gets the signatures of the proof from the multisig
+    /// contract (`multisig::msg::QueryMsg::ProofSignatures`), which picks them.
+    #[returns(Option<HexBinary>)]
     EncodeExecData {
         /// An opaque value created to distinguish distinct chains that the external gateway should be initialized with.
         #[serde(with = "axelar_wasm_std::hex")]
         #[schemars(with = "String")]
         domain_separator: Hash,
-        verifier_set: VerifierSet,
-        signers: Vec<SignerWithSig>,
-        payload: Payload,
+        multisig: String,
+        multisig_session_id: cosmwasm_std::Uint64,
+        payload: PayloadWithKeyDigests,
     },
     /// This query must error if the address is malformed for the chain.
     /// Not erroring is interpreted as a successful validation.
@@ -50,16 +54,36 @@ pub enum QueryMsg {
     ValidateKeyType { key_type: KeyType },
     /// This query returns a digest for identifying the payload. This is what gets signed by the verifiers.
     /// It's called by the multisig-prover contract during proof construction.
+    /// ML-DSA-65 public keys come as their keccak256 digest, to keep the request under CosmWasm's
+    /// 64 KiB limit for queries between contracts.
     #[returns(HexBinary)]
     PayloadDigest {
         /// An opaque value created to distinguish distinct chains that the external gateway should be initialized with.
         #[serde(with = "axelar_wasm_std::hex")]
         #[schemars(with = "String")]
         domain_separator: Hash,
-        verifier_set: VerifierSet,
-        payload: Payload,
-        full_message_payloads: FullMessagePayloads,
+        verifier_set: CompactVerifierSet,
+        payload: PayloadWithKeyDigests,
     },
+}
+
+/// [Payload] with the ML-DSA-65 public keys of a verifier set replaced by their keccak256 digest,
+/// as in [CompactVerifierSet]
+#[cw_serde]
+pub enum PayloadWithKeyDigests {
+    Messages(Vec<Message>),
+    VerifierSet(CompactVerifierSet),
+}
+
+impl From<&Payload> for PayloadWithKeyDigests {
+    fn from(payload: &Payload) -> Self {
+        match payload {
+            Payload::Messages(messages) => PayloadWithKeyDigests::Messages(messages.clone()),
+            Payload::VerifierSet(verifier_set) => {
+                PayloadWithKeyDigests::VerifierSet(verifier_set.into())
+            }
+        }
+    }
 }
 
 #[cw_serde]

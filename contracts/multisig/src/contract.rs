@@ -159,6 +159,9 @@ pub fn query(
 ) -> Result<Binary, axelar_wasm_std::error::ContractError> {
     match msg {
         QueryMsg::Multisig { session_id } => to_json_binary(&query::multisig(deps, session_id)?)?,
+        QueryMsg::ProofSignatures { session_id } => {
+            to_json_binary(&query::proof_signatures(deps, session_id)?)?
+        }
         QueryMsg::VerifierSet { verifier_set_id } => {
             to_json_binary(&query::verifier_set(deps, verifier_set_id)?)?
         }
@@ -1024,6 +1027,53 @@ mod tests {
             );
             assert_eq!(query_res.signatures, signatures);
             assert_eq!(query_res.verifier_set, verifier_set);
+        }
+    }
+
+    #[test]
+    fn query_proof_signatures() {
+        let (mut deps, ecdsa_subkey, ed25519_subkey) = setup();
+        do_authorize_callers(
+            deps.as_mut(),
+            vec![(cosmos_addr!(PROVER), chain_name!(MOCK_CHAIN))],
+        )
+        .unwrap();
+
+        for (_key_type, subkey, signers, session_id) in
+            all_signature_test_data(&ecdsa_subkey, &ed25519_subkey)
+        {
+            do_start_signing_session(
+                deps.as_mut(),
+                cosmos_addr!(PROVER),
+                subkey,
+                chain_name!(MOCK_CHAIN),
+            )
+            .unwrap();
+            let query_msg = QueryMsg::ProofSignatures { session_id };
+
+            do_sign(deps.as_mut(), mock_env(), session_id, &signers[0]).unwrap();
+            let res = query(deps.as_ref(), mock_env(), query_msg.clone()).unwrap();
+            assert_eq!(
+                from_json::<Option<crate::msg::ProofSignatures>>(res).unwrap(),
+                None
+            );
+
+            do_sign(deps.as_mut(), mock_env(), session_id, &signers[1]).unwrap();
+            let res = query(deps.as_ref(), mock_env(), query_msg).unwrap();
+            let mut proof_signatures: crate::msg::ProofSignatures = from_json(res).unwrap();
+
+            // both signatures are needed: the signers of optimize_signatures, in any order
+            let multisig = query::multisig(deps.as_ref(), session_id).unwrap();
+            let mut expected = multisig.optimize_signatures();
+            expected.sort_by(|a, b| a.signer.address.cmp(&b.signer.address));
+            proof_signatures
+                .signers
+                .sort_by(|a, b| a.signer.address.cmp(&b.signer.address));
+            assert_eq!(
+                proof_signatures.verifier_set,
+                (&multisig.verifier_set).into()
+            );
+            assert_eq!(proof_signatures.signers, expected);
         }
     }
 

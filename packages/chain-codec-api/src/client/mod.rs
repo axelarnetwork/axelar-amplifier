@@ -2,12 +2,12 @@ use axelar_wasm_std::hash::Hash;
 use cosmwasm_std::{Empty, HexBinary};
 pub use error::ClientError;
 use error_stack::{Result, ResultExt};
+use multisig::compact::CompactVerifierSet;
 use multisig::key::KeyType;
-use multisig::msg::SignerWithSig;
 use multisig::verifier_set::VerifierSet;
 use multisig_prover_api::payload::Payload;
 
-use crate::msg::{ExecuteMsg, FullMessagePayloads, QueryMsg};
+use crate::msg::{ExecuteMsg, FullMessagePayloads, PayloadWithKeyDigests, QueryMsg};
 
 mod error;
 
@@ -25,15 +25,13 @@ impl Client<'_> {
     pub fn payload_digest(
         &self,
         domain_separator: Hash,
-        verifier_set: VerifierSet,
-        payload: Payload,
-        full_message_payloads: FullMessagePayloads,
+        verifier_set: CompactVerifierSet,
+        payload: PayloadWithKeyDigests,
     ) -> Result<HexBinary, ClientError> {
         let msg = QueryMsg::PayloadDigest {
             domain_separator,
             verifier_set,
             payload,
-            full_message_payloads,
         };
         self.client
             .query(&msg)
@@ -60,14 +58,14 @@ impl Client<'_> {
     pub fn encode_exec_data(
         &self,
         domain_separator: Hash,
-        verifier_set: VerifierSet,
-        signers: Vec<SignerWithSig>,
-        payload: Payload,
-    ) -> Result<HexBinary, ClientError> {
+        multisig: String,
+        multisig_session_id: cosmwasm_std::Uint64,
+        payload: PayloadWithKeyDigests,
+    ) -> Result<Option<HexBinary>, ClientError> {
         let msg = QueryMsg::EncodeExecData {
             domain_separator,
-            verifier_set,
-            signers,
+            multisig,
+            multisig_session_id,
             payload,
         };
         self.client

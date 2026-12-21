@@ -16,7 +16,7 @@ pub fn query_payload_digest(
     config: &Config,
     verifier_set: VerifierSet,
     payload: Payload,
-    full_message_payloads: FullMessagePayloads,
+    _full_message_payloads: FullMessagePayloads,
 ) -> error_stack::Result<HexBinary, ContractError> {
     let chain_codec: chain_codec_api::Client =
         client::ContractClient::new(deps.querier, &config.chain_codec).into();
@@ -24,9 +24,8 @@ pub fn query_payload_digest(
     chain_codec
         .payload_digest(
             config.domain_separator,
-            verifier_set,
-            payload,
-            full_message_payloads,
+            (&verifier_set).into(),
+            (&payload).into(),
         )
         .change_context(ContractError::FailedToQueryChainCodec)
 }
