@@ -723,6 +723,14 @@ pub struct Chain {
 }
 
 pub fn setup_chain(protocol: &mut Protocol, chain_name: ChainName) -> Chain {
+    setup_chain_with_sig_verifier(protocol, chain_name, None)
+}
+
+pub fn setup_chain_with_sig_verifier(
+    protocol: &mut Protocol,
+    chain_name: ChainName,
+    sig_verifier: Option<Addr>,
+) -> Chain {
     let chain_codec = ChainCodecContract::instantiate_contract(protocol);
 
     let voting_verifier = VotingVerifierContract::instantiate_contract(
@@ -747,7 +755,7 @@ pub fn setup_chain(protocol: &mut Protocol, chain_name: ChainName) -> Chain {
         voting_verifier.contract_addr.clone(),
         chain_codec.contract_addr.clone(),
         chain_name.to_string(),
-        None,
+        sig_verifier,
         [0; 32],
         false,
         false,
