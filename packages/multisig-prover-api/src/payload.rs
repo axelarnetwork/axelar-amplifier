@@ -76,6 +76,15 @@ impl KeyDeserialize for PayloadId {
     }
 }
 
+impl KeyDeserialize for &PayloadId {
+    type Output = PayloadId;
+    const KEY_ELEMS: u16 = PayloadId::KEY_ELEMS;
+
+    fn from_vec(value: Vec<u8>) -> StdResult<Self::Output> {
+        PayloadId::from_vec(value)
+    }
+}
+
 #[cfg(test)]
 mod test {
     use cosmwasm_std::testing::MockStorage;
@@ -88,9 +97,9 @@ mod test {
     #[test]
     fn payload_id_key_round_trips_through_storage() {
         let id = Payload::Messages(test_data::messages()).id();
-        let map: Map<PayloadId, ()> = Map::new("payload");
+        let map: Map<&PayloadId, ()> = Map::new("payload");
         let mut storage = MockStorage::new();
-        map.save(&mut storage, id.clone(), &()).unwrap();
+        map.save(&mut storage, &id, &()).unwrap();
 
         let keys: Vec<_> = map
             .keys(&storage, None, None, Order::Ascending)

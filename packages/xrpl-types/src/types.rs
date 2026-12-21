@@ -186,6 +186,15 @@ impl KeyDeserialize for XRPLToken {
     }
 }
 
+impl KeyDeserialize for &XRPLToken {
+    type Output = XRPLToken;
+    const KEY_ELEMS: u16 = XRPLToken::KEY_ELEMS;
+
+    fn from_vec(value: Vec<u8>) -> StdResult<Self::Output> {
+        XRPLToken::from_vec(value)
+    }
+}
+
 impl XRPLToken {
     pub fn serialize(&self) -> String {
         format!("{}.{}", self.currency, self.issuer)
@@ -1879,9 +1888,9 @@ mod tests {
             issuer: XRPLAccountId::from_str("rDTXLQ7ZKZVKz33zJbHjgVShjsBnqMBhmN").unwrap(),
             currency: XRPLCurrency::new("USD").unwrap(),
         };
-        let map: Map<XRPLToken, ()> = Map::new("tokens");
+        let map: Map<&XRPLToken, ()> = Map::new("tokens");
         let mut storage = MockStorage::new();
-        map.save(&mut storage, token.clone(), &()).unwrap();
+        map.save(&mut storage, &token, &()).unwrap();
 
         let keys: Vec<_> = map
             .keys(&storage, None, None, Order::Ascending)
