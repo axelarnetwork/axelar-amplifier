@@ -11,6 +11,7 @@ use cosmwasm_std::{Addr, Binary, HexBinary};
 use cw_multi_test::AppResponse;
 use error_stack::Report;
 use integration_tests::contract::Contract;
+use integration_tests::failing_sig_verifier::FailingSigVerifier;
 use integration_tests::gateway_contract::GatewayContract;
 use integration_tests::multisig_prover_contract::MultisigProverContract;
 use integration_tests::protocol::Protocol;
@@ -40,6 +41,24 @@ fn instantiate_contracts(
     chain: &Chain,
     deployment_name: nonempty::String,
     salt: Binary,
+) -> Result<AppResponse, Report<ContractError>> {
+    instantiate_contracts_with_sig_verifier(
+        protocol,
+        chain_name,
+        chain,
+        deployment_name,
+        salt,
+        None,
+    )
+}
+
+fn instantiate_contracts_with_sig_verifier(
+    protocol: &mut Protocol,
+    chain_name: &str,
+    chain: &Chain,
+    deployment_name: nonempty::String,
+    salt: Binary,
+    sig_verifier_address: Option<String>,
 ) -> Result<AppResponse, Report<ContractError>> {
     // Deploy gateway, verifier and prover using InstantiateChainContracts
     protocol.coordinator.execute(
@@ -99,6 +118,7 @@ fn instantiate_contracts(
                         chain_name: chain_name.parse().unwrap(),
                         verifier_set_diff_threshold: 0,
                         key_type: KeyType::Ecdsa,
+                        sig_verifier_address,
                         admin_address: nonempty::String::try_from(
                             protocol.governance_address.to_string(),
                         )
@@ -497,6 +517,109 @@ fn coordinator_one_click_message_verification_and_routing_succeeds() {
             ))
         )
         .is_ok());
+}
+
+#[test]
+fn coordinator_one_click_deploys_prover_with_sig_verifier() {
+    let test_utils::TestCase {
+        mut protocol,
+        chain1,
+        verifiers,
+        ..
+    } = test_utils::setup_test_case();
+
+    let sig_verifier = FailingSigVerifier::instantiate_contract(&mut protocol.app);
+
+    let res = instantiate_contracts_with_sig_verifier(
+        &mut protocol,
+        TESTCHAIN,
+        &chain1,
+        nonempty::String::try_from(TESTCHAIN).unwrap(),
+        Binary::new(vec![1]),
+        Some(sig_verifier.contract_addr.to_string()),
+    );
+    assert!(res.is_ok());
+    assert!(enable_deployment_with_protocol(
+        &mut protocol,
+        nonempty::String::try_from(TESTCHAIN).unwrap()
+    )
+    .is_ok());
+
+    for verifier in &verifiers {
+        assert!(protocol
+            .service_registry
+            .execute(
+                &mut protocol.app,
+                verifier.addr.clone(),
+                &service_registry::msg::ExecuteMsg::RegisterChainSupport {
+                    service_name: protocol.service_name.parse().unwrap(),
+                    chains: vec![chain_name!(TESTCHAIN)]
+                }
+            )
+            .is_ok());
+    }
+
+    let contracts = gather_contracts(
+        &protocol,
+        nonempty::String::try_from(TESTCHAIN).unwrap(),
+        &chain1,
+    );
+    assert!(contracts
+        .multisig_prover
+        .execute(
+            &mut protocol.app,
+            protocol.governance_address.clone(),
+            &multisig_prover_api::msg::ExecuteMsg::UpdateVerifierSet {}
+        )
+        .is_ok());
+
+    // the multisig records signing participation in this pool
+    assert!(protocol
+        .rewards
+        .execute(
+            &mut protocol.app,
+            protocol.governance_address.clone(),
+            &rewards::msg::ExecuteMsg::CreatePool {
+                pool_id: rewards::PoolId {
+                    chain_name: chain_name!(TESTCHAIN),
+                    contract: protocol.multisig.contract_addr.to_string(),
+                },
+                params: rewards::msg::Params {
+                    epoch_duration: nonempty::Uint64::try_from(10u64).unwrap(),
+                    rewards_per_epoch: nonempty::Uint128::try_from(100u128).unwrap(),
+                    participation_threshold: (1, 2).try_into().unwrap(),
+                },
+            },
+        )
+        .is_ok());
+
+    let response = contracts
+        .multisig_prover
+        .execute(
+            &mut protocol.app,
+            protocol.governance_address.clone(),
+            &multisig_prover_api::msg::ExecuteMsg::ConstructProof(ConstructProofMsg::Messages(
+                vec![],
+            )),
+        )
+        .unwrap();
+    let session_id = test_utils::multisig_session_id(response);
+
+    let response = protocol
+        .multisig
+        .execute(
+            &mut protocol.app,
+            verifiers.first().unwrap().addr.clone(),
+            &multisig::msg::ExecuteMsg::SubmitSignature {
+                session_id,
+                signature: HexBinary::from(vec![0; 64]),
+            },
+        )
+        .unwrap_err();
+
+    assert!(response
+        .to_string()
+        .contains("signature verifier is having a bad day"));
 }
 
 #[test]
