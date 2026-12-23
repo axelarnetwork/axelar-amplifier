@@ -24,7 +24,7 @@ participate in events. The rewards contract keeps a tally of how many events eac
 participated in. Participation is assessed per epoch, which is a length of time configurable
 by governance. Calling `DistributeRewards` distributes rewards for the epoch two epochs prior to the current epoch,
 (so if we are in epoch 2, we distribute rewards for epoch 0). Rewards are split equally amongst
-all participating validators in the epoch. The rewards rate (number of tokens distributed per epoch)
+all participating verifiers in the epoch. The rewards rate (number of tokens distributed per epoch)
 is configurable by governance. Anyone can add funds to the rewards pool by calling `AddRewards`.
 Anyone can call `DistributeRewards` and trigger rewards distribution, but it is designed to be called
 automatically by the end blocker.
@@ -43,11 +43,7 @@ Relayer ->> Gateway: VerifyMessages
 Gateway ->> VotingVerifier: VerifyMessages
 Verifier ->> VotingVerifier: Vote
 Relayer ->> VotingVerifier: EndPoll
-loop For each validator who voted correctly
-Verifier ->> Rewards: RecordParticipation
-end
-Verifier ->> VotingVerifier: Vote
-opt If voted within grace period and voted correctly
+loop For each verifier who voted correctly
 VotingVerifier ->> Rewards: RecordParticipation
 end
 ```
