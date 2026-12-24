@@ -2,7 +2,6 @@ mod error;
 mod handler;
 
 use ampd::asyncutil::task::{CancellableTask, TaskGroup};
-use ampd::url::Url;
 use ampd_handlers::stellar::rpc_client::Client;
 use ampd_handlers::tracing::init_tracing;
 use ampd_handlers::{multisig, Args};
@@ -16,13 +15,13 @@ use error_stack::{Result, ResultExt};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use tracing::Level;
+use url::Url;
 
 use crate::error::Error;
 use crate::handler::Handler;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct StellarHandlerConfig {
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     rpc_url: Url,
 }
 
