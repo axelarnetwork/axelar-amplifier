@@ -376,7 +376,16 @@ Ampd includes an optional HTTP monitoring server, disabled by default. Enable it
 enabled = true
 bind_address = "127.0.0.1:3000"
 channel_size = 1000
+fail_on_bind_error = true
 ```
+
+The monitoring server binds `bind_address` at startup. If that port is already taken (by another
+process, or by ampd and a handler both using the default `127.0.0.1:3000`), `fail_on_bind_error`
+decides what happens:
+
+- `true` (default): exit at startup with an error naming the address.
+- `false`: log that error and keep running without `/status` and `/metrics`. Verification and
+  signing are not affected.
 
 When enabled, two endpoints are available. The metrics endpoint is compatible with any
 Prometheus-compatible scraper (e.g. Prometheus, VictoriaMetrics) and can be visualized with
