@@ -171,7 +171,7 @@ pub enum QueryMsg {
     /// Query all chain configs with optional frozen filter
     // The list is paginated by:
     // - start_after: the chain name to start after, which the next page of results should start.
-    // - limit: limit the number of chains returned, default is u32::MAX.
+    // - limit: limit the number of chains returned, default is 30.
     #[returns(Vec<ChainConfigResponse>)]
     ItsChains {
         filter: Option<ChainFilter>,
