@@ -49,19 +49,20 @@ pub struct QueueMsg {
 /// # Example
 ///
 /// ```rust,ignore
-/// let (msg_queue, msg_queue_client) = MsgQueue::new_msg_queue_and_client(
+/// let (msg_queue, mut msg_queue_client) = MsgQueue::new_msg_queue_and_client(
 ///     broadcaster,
 ///     10,     // queue capacity
 ///     100000, // gas cap
-///     Duration::from_secs(5)
-/// )?;
+///     Duration::from_secs(5),
+///     monitoring_client,
+/// );
 ///
 /// // Enqueue with result callback
 /// let future = msg_queue_client.enqueue(msg).await?;
 /// let (tx_hash, msg_index) = future.await?;
 ///
-/// // Enqueue without caring about the result
-/// msg_queue_client.enqueue_and_forget(msg).await?;
+/// // Enqueue without waiting for the result: drop the returned future
+/// let _ = msg_queue_client.enqueue(msg).await?;
 /// ```
 #[derive(Clone, Debug)]
 pub struct MsgQueueClient<T>
@@ -210,6 +211,7 @@ impl MsgQueue {
     /// * `msg_cap` - Capacity of the internal message channel
     /// * `gas_cap` - Maximum gas allowed per transaction batch
     /// * `duration` - Maximum time to wait before releasing queued messages
+    /// * `monitoring_client` - Client used to record metrics of the queue
     ///
     /// # Returns
     ///
