@@ -1,8 +1,6 @@
-use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
-use ::std::fmt::Debug;
 use async_trait::async_trait;
 use cosmrs::proto::cosmos::auth::v1beta1::query_client::QueryClient as AuthQueryClient;
 use cosmrs::proto::cosmos::auth::v1beta1::{
@@ -31,7 +29,6 @@ use tonic::transport::Channel;
 use tonic::{Code, Response, Status};
 
 use crate::broadcast::Tx;
-use crate::types::debug::REDACTED_VALUE;
 use crate::types::{CosmosPublicKey, TMAddress};
 
 type Result<T> = error_stack::Result<T, Error>;
@@ -109,7 +106,7 @@ pub trait CosmosClient {
 /// This cloning approach is efficient for concurrent operations since it allows multiple
 /// client instances to share the same connection resources while maintaining independent state.
 ///
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct CosmosGrpcClient {
     auth: AuthQueryClient<Channel>,
     bank: BankQueryClient<Channel>,
@@ -187,17 +184,6 @@ impl CosmosClient for CosmosGrpcClient {
             .await
             .map(Response::into_inner)
             .map_err(ErrorExt::into_report)
-    }
-}
-
-impl Debug for CosmosGrpcClient {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CosmosGrpcClient")
-            .field("auth", &REDACTED_VALUE)
-            .field("bank", &REDACTED_VALUE)
-            .field("cosm_wasm", &REDACTED_VALUE)
-            .field("service", &REDACTED_VALUE)
-            .finish()
     }
 }
 

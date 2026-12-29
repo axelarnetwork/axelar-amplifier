@@ -393,7 +393,6 @@ pub mod tests {
     use std::str::FromStr;
     use std::vec;
 
-    use ampd::url::Url;
     use ampd_proto::blockchain_service_server::BlockchainServiceServer;
     use ampd_proto::crypto_service_server::CryptoServiceServer;
     use ampd_proto::{
@@ -408,6 +407,7 @@ pub mod tests {
     use tokio::time::{sleep, Duration};
     use tokio_util::sync::CancellationToken;
     use tonic::{Response, Status};
+    use url::Url;
 
     use super::*;
     use crate::grpc::client::test_utils::{MockBlockchainService, MockCryptoService};
@@ -430,7 +430,7 @@ pub mod tests {
             server.serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener));
 
         tokio::spawn(bound_server);
-        let pool_url = Url::new_sensitive(&format!("http://{}", server_addr)).unwrap();
+        let pool_url = Url::parse(&format!("http://{}", server_addr)).unwrap();
 
         let (pool, connection_handle) = ConnectionPool::new(pool_url);
         let pool_task = tokio::spawn(async move { pool.run(CancellationToken::new()).await });

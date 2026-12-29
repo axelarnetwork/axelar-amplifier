@@ -2,13 +2,13 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use ampd::monitoring;
-use ampd::url::Url;
 use axelar_wasm_std::chain::ChainName;
 use config as cfg;
 use error_stack::{Report, Result, ResultExt};
 use serde::{Deserialize, Serialize};
 use serde_aux::field_attributes::deserialize_default_from_empty_object;
 use thiserror::Error;
+use url::Url;
 
 use crate::event;
 
@@ -67,7 +67,6 @@ pub enum Error {
 /// ```
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Config {
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     #[serde(default = "default_ampd_url")]
     pub ampd_url: Url,
     pub chain_name: ChainName,
@@ -81,7 +80,7 @@ pub struct Config {
 }
 
 fn default_ampd_url() -> Url {
-    Url::new_sensitive("http://127.0.0.1:9090").expect("Url should be created validly")
+    Url::parse("http://127.0.0.1:9090").expect("Url should be created validly")
 }
 
 impl Config {
@@ -190,7 +189,7 @@ mod tests {
             || {
                 let config = Config::from_default_sources(PathBuf::from("./")).unwrap();
 
-                assert_eq!(config.ampd_url, Url::new_sensitive(ampd_url).unwrap());
+                assert_eq!(config.ampd_url, Url::parse(ampd_url).unwrap());
                 assert_eq!(config.chain_name, ChainName::from_str(chain_name).unwrap());
             },
         );
@@ -210,7 +209,7 @@ mod tests {
             || {
                 let config = builder::<Config>().add_env_source(prefix).build().unwrap();
 
-                assert_eq!(config.ampd_url, Url::new_sensitive(ampd_url).unwrap());
+                assert_eq!(config.ampd_url, Url::parse(ampd_url).unwrap());
                 assert_eq!(config.chain_name, ChainName::from_str(chain_name).unwrap());
             },
         );
@@ -236,7 +235,7 @@ mod tests {
             .build()
             .unwrap();
 
-        assert_eq!(config.ampd_url, Url::new_sensitive(ampd_url).unwrap());
+        assert_eq!(config.ampd_url, Url::parse(ampd_url).unwrap());
         assert_eq!(config.chain_name, ChainName::from_str(chain_name).unwrap());
     }
 
@@ -266,7 +265,7 @@ mod tests {
                         .build()
                         .unwrap();
 
-                    assert_eq!(config.ampd_url, Url::new_sensitive(ampd_url).unwrap());
+                    assert_eq!(config.ampd_url, Url::parse(ampd_url).unwrap());
                     assert_eq!(config.chain_name, ChainName::from_str(chain_name).unwrap());
                 })
             })
