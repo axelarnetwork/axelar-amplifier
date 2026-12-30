@@ -29,6 +29,5 @@ WORKDIR /home/axelard
 RUN mkdir /.ampd && chown axelard /.ampd
 USER axelard
 COPY --from=builder /ampd/target/release/ampd /usr/local/bin
-COPY ./entrypoint.sh ./
 
-ENTRYPOINT ["./entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/ampd"]

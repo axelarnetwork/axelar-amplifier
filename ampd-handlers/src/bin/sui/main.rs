@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use ampd::asyncutil::task::{CancellableTask, TaskGroup};
-use ampd::url::Url;
 use ampd_handlers::sui::rpc_client::Client;
 use ampd_handlers::tracing::init_tracing;
 use ampd_handlers::{multisig, Args};
@@ -19,6 +18,7 @@ use error_stack::{Result, ResultExt};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use tracing::Level;
+use url::Url;
 
 use crate::error::Error;
 use crate::handler::Handler;
@@ -26,7 +26,6 @@ use crate::handler::Handler;
 // No `Debug` or `Serialize`: the headers carry provider credentials.
 #[derive(Clone, Deserialize)]
 struct SuiHandlerConfig {
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     rpc_url: Url,
     #[serde(with = "humantime_serde")]
     #[serde(default = "default_rpc_timeout")]

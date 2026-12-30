@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use ampd::asyncutil::task::{CancellableTask, TaskGroup};
 use ampd::json_rpc;
-use ampd::url::Url;
 use ampd_handlers::evm::finalizer::{pick, Finalization};
 use ampd_handlers::evm::json_rpc::EthereumClient;
 use ampd_handlers::{multisig, Args};
@@ -21,12 +20,12 @@ use ethers_providers::Http;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, Level};
+use url::Url;
 
 use crate::error::Error;
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 struct EvmHandlerConfig {
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     rpc_url: Url,
     #[serde(with = "humantime_serde")]
     #[serde(default = "default_rpc_timeout")]

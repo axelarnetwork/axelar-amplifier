@@ -269,7 +269,6 @@ mod tests {
 
     use ampd::monitoring;
     use ampd::types::TMAddress;
-    use ampd::url::Url;
     use ampd_handlers::stellar::rpc_client::{Client, MockStellarClient};
     use ampd_handlers::test_utils::{into_structured_event, participants};
     use ampd_sdk::event::event_handler::EventHandler;
@@ -291,6 +290,7 @@ mod tests {
         TransactionMeta, TransactionResult, TransactionResultResult,
     };
     use tokio::test as async_test;
+    use url::Url;
     use voting_verifier::events::{
         PollMetadata, PollStarted, TxEventConfirmation, VerifierSetConfirmation,
     };
@@ -657,7 +657,7 @@ mod tests {
             .collect::<HashSet<_>>();
         let (monitoring_client, _) = monitoring::test_utils::monitoring_client();
         let real_client = Client::new(
-            Url::new_non_sensitive("http://localhost").unwrap(),
+            Url::parse("http://localhost").unwrap(),
             monitoring_client,
             chain_name!(STELLAR),
         )
