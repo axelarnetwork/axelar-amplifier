@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::commands::{RewardsConfig, ServiceRegistryConfig};
 use crate::tofnd::Config as TofndConfig;
-use crate::url::Url;
 use crate::{broadcast, event_sub, grpc, monitoring, tm_client};
 
 /// Root configuration for the ampd daemon.
@@ -14,13 +14,11 @@ pub struct Config {
     /// Tendermint JSON-RPC endpoint URL (e.g., "http://localhost:26657").
     ///
     /// Used for subscribing to block events and querying block data.
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     pub tm_jsonrpc: Url,
 
     /// Tendermint gRPC endpoint URL (e.g., "tcp://localhost:9090").
     ///
     /// Used for broadcasting transactions and querying chain state.
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     pub tm_grpc: Url,
 
     /// Timeout for Tendermint gRPC calls.
@@ -60,10 +58,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            tm_jsonrpc: Url::new_non_sensitive("http://localhost:26657")
+            tm_jsonrpc: Url::parse("http://localhost:26657")
                 .expect("Url should be created validly"),
-            tm_grpc: Url::new_non_sensitive("tcp://localhost:9090")
-                .expect("Url should be created validly"),
+            tm_grpc: Url::parse("tcp://localhost:9090").expect("Url should be created validly"),
             tm_grpc_timeout: Duration::from_secs(5),
             broadcast: broadcast::Config::default(),
             tofnd_config: TofndConfig::default(),

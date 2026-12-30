@@ -162,10 +162,7 @@ fn init_config_with_defaults(
         info!(file_count = files.len(), env_vars = ?env_keys, "loading config");
     }
 
-    Ok(parse_config(files)
-        .change_context(Error::LoadConfig)
-        .inspect_err(|report| error!(err = LoggableError::from(report).as_value(), "{report}"))
-        .unwrap_or_default())
+    parse_config(files).change_context(Error::LoadConfig)
 }
 
 fn find_config_files(
@@ -463,5 +460,84 @@ mod tests {
         let path = make_file(&dir, "ampd.toml");
 
         assert!(init_config_or_exit(&[path], &Output::Text).is_ok());
+    }
+
+    #[traced_test]
+    #[test]
+    fn init_config_errors_on_malformed_toml() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("bad.toml");
+        fs::write(&path, "tm_jsonrpc = [unclosed").unwrap();
+
+        let keys = ampd_env_keys();
+        temp_env::with_vars_unset(keys.as_slice(), || {
+            assert!(init_config(&[path]).is_err());
+        });
+    }
+
+    #[traced_test]
+    #[test]
+    fn init_config_errors_on_invalid_url() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("bad_url.toml");
+        fs::write(&path, "tm_jsonrpc = 'not a valid url'").unwrap();
+
+        let keys = ampd_env_keys();
+        temp_env::with_vars_unset(keys.as_slice(), || {
+            assert!(init_config(&[path]).is_err());
+        });
+    }
+
+    #[traced_test]
+    #[test]
+    fn init_config_errors_on_invalid_grpc_concurrency_limits() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("bad_grpc.toml");
+        fs::write(
+            &path,
+            r#"
+[grpc]
+ip_addr = "127.0.0.1"
+port = 9090
+global_concurrency_limit = 16
+concurrency_limit_per_connection = 32
+request_timeout = "30s"
+[grpc.blockchain_service]
+chains = []
+"#,
+        )
+        .unwrap();
+
+        let keys = ampd_env_keys();
+        temp_env::with_vars_unset(keys.as_slice(), || {
+            assert!(init_config(&[path]).is_err());
+        });
+    }
+
+    #[traced_test]
+    #[test]
+    fn init_config_errors_on_malformed_default_config() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("default.toml");
+        fs::write(&path, "tm_grpc_timeout = 'not_a_duration'").unwrap();
+        let path_str = path.to_string_lossy().into_owned();
+
+        let keys = ampd_env_keys();
+        temp_env::with_vars_unset(keys.as_slice(), || {
+            assert!(init_config_with_defaults(&[], &[path_str.as_str()]).is_err());
+        });
+    }
+
+    #[traced_test]
+    #[test]
+    fn init_config_or_exit_returns_failure_on_invalid_config_content() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("invalid.toml");
+        fs::write(&path, "tm_jsonrpc = 'not a valid url'").unwrap();
+
+        let keys = ampd_env_keys();
+        temp_env::with_vars_unset(keys.as_slice(), || {
+            assert!(init_config_or_exit(&[path], &Output::Json).is_err());
+        });
     }
 }

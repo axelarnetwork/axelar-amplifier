@@ -4,7 +4,6 @@ mod handlers;
 use std::time::Duration;
 
 use ampd::asyncutil::task::{CancellableTask, TaskGroup};
-use ampd::url::Url;
 use ampd_handlers::{xrpl, Args};
 use ampd_sdk::config;
 use ampd_sdk::runtime::HandlerRuntime;
@@ -16,13 +15,13 @@ use error_stack::{Result, ResultExt};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use tracing::Level;
+use url::Url;
 
 use crate::error::Error;
 use crate::handlers::{multisig, voting};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct XrplHandlerConfig {
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     rpc_url: Url,
     #[serde(with = "humantime_serde")]
     #[serde(default = "default_rpc_timeout")]
