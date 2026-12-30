@@ -230,7 +230,8 @@ enabled = false
 bind_address = "127.0.0.1:3000"
 ```
 
-By default, ampd loads the config file from `~/.ampd/config.toml` when running any command.
+By default, ampd loads `~/.ampd/config.toml` and `config.toml` in the current directory when running any command.
+If both exist they are merged, and values from the current directory take precedence.
 This can be overridden by passing `--config [path]`. Config values can also be set via
 environment variables with the `AMPD_` prefix (e.g. `AMPD_TM_JSONRPC`, `AMPD_BROADCAST__CHAIN_ID`).
 
@@ -325,7 +326,6 @@ Directory layout:
 ```
 ~/.ampd/
   config.toml              # ampd config (see above)
-  state.json               # ampd state (auto-created)
 
 ~/flow-handler/
   config.toml              # base: ampd_url, chain_name = "flow"
@@ -418,9 +418,6 @@ the success rate for a chain: `SucceededOnChain / (SucceededOnChain + FailedOnCh
 ### Run the daemon
 
 `ampd`
-
-A state file will be created if it doesn't yet exist. The default location of the state file is `~/.ampd/state.json`,
-which can be overridden by passing `--state [path]`.
 
 ### Running via Docker
 
