@@ -1,14 +1,13 @@
 use std::time::Duration;
 
-use ampd::url::Url;
 use error_stack::{Result, ResultExt};
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::error::Error;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SolanaHandlerConfig {
-    #[serde(deserialize_with = "Url::deserialize_sensitive")]
     pub rpc_url: Url,
     #[serde(with = "humantime_serde")]
     #[serde(default = "default_rpc_timeout")]
