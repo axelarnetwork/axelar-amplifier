@@ -9,7 +9,7 @@ Here are the steps taken throughout the lifecycle of
 a message:
 1. User sends a message to the external gateway. We call this an incoming message.
 2. Incoming messages are sent to the gateway via `VerifyMessages`.
-3. The gateway calls `VerifyMessages` on the verifier, which submits the messages for verification (or just returns true if already verified).
+3. The gateway calls `VerifyMessages` on the verifier, which submits the messages for verification. Messages that were already verified or rejected, or whose verification is still in progress, are skipped.
 4. The messages are verified asynchronously, and the verification status is stored in the verifier.
 5. Once the messages are verified, `RouteMessages` is called at the gateway, which forwards the verified messages to the router.
 6. The router forwards each message to the gateway registered to the destination chain specified in the message.
