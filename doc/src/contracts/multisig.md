@@ -57,6 +57,47 @@ Prover-->>-Relayer: returns data and proof
 
 ```
 
+## Custom signature verification
+
+If the multisig contract doesn't natively support the required signature verification, the `sig_verifier` parameter
+in `ExecuteMsg::StartSigningSession` can be set by the prover to specify a custom signature verification contract. The
+custom contract must implement the following interface defined in `packages/signature-verifier-api`:
+
+```Rust
+pub enum ExecuteMsg {
+    #[permission(Any)]
+    VerifySignature {
+        signature: HexBinary,
+        message: HexBinary,
+        public_key: HexBinary,
+        signer_address: String,
+        session_id: Uint64,
+    },
+}
+```
+
+In case a custom verification contract is specified, the multisig contract does not verify submitted signatures
+itself. When a signature is submitted, it sends the `VerifySignature` message to the custom contract in the same
+transaction. The custom contract must return an error if the signature is invalid, which reverts the whole
+`SubmitSignature` transaction. If the message succeeds, the signature is accepted.
+
+The package also defines a `VerifySignature` query that returns `true` or `false`. The multisig contract does not
+call it.
+
+```mermaid
+sequenceDiagram
+actor Signers
+box LightYellow Axelar
+participant Multisig
+participant SignatureVerifier
+end
+
+Signers->>+Multisig: ExecuteMsg::SubmitSignature
+Multisig->>SignatureVerifier: ExecuteMsg::VerifySignature
+Note over Multisig,SignatureVerifier: An error reverts SubmitSignature
+deactivate Multisig
+```
+
 ## Authorization
 
 Prior to calling `StartSigningSession`, the prover contract must first be _authorized_.
@@ -71,6 +112,7 @@ pub enum ExecuteMsg {
         verifier_set_id: String,
         msg: HexBinary,
         chain_name: ChainName,
+        sig_verifier: Option<String>,
     },
     SubmitSignature {
         session_id: Uint64,
