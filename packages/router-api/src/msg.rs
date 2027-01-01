@@ -50,7 +50,8 @@ pub enum ExecuteMsg {
     #[permission(Elevated)]
     EnableRouting,
 
-    /// Routes a message to all outgoing gateways registered to the destination domain.
+    /// Routes each message to the gateway registered for its destination chain, or to the
+    /// axelarnet gateway if the chain is registered only in the nexus module of axelar-core.
     /// Called by an incoming gateway
     #[permission(Specific(gateway))]
     RouteMessages(Vec<Message>),
