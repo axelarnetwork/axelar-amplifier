@@ -14,7 +14,7 @@ pub fn hash_event_to_verify(event_to_verify: &EventToVerify) -> Hash {
     // the delimiter. Since event_data is the last field, it does not matter if the delimiter is contained within it.
     //
     // The field delimiter is meant to prevent two different inputs from producing the same hash
-    // (i.e. by producing the same byte string when contatenated together).
+    // (i.e. by producing the same byte string when concatenated together).
     // For a given source chain, two different event_data values will always produce different hashes,
     // because the value hashed is always [source_chain] + [field delimiter] + [event_data]
     // For events with different source chains, the hash will always be different, because the chain names themselves

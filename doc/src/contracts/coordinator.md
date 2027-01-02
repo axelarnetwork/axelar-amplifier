@@ -4,7 +4,7 @@ The coordinator contract serves as the central registry and orchestrator for cha
 
 ## Overview
 
-Each blockchain the amplifier suppors requires its own set of contracts (gateway, voting verifier, and multisig prover). The coordinator contract:
+Each blockchain the amplifier supports requires its own set of contracts (gateway, voting verifier, and multisig prover). The coordinator contract:
 
 1. **Orchestrates Instantiation**: Can instantiate complete chain contract sets using INSTANTIATE2 for deterministic addresses
 1. **Manages Chain Deployments**: Registers and tracks chain-specific contract deployments
@@ -62,7 +62,7 @@ The coordinator maintains active verifier sets for each chain, enabling:
 
 ## Usage Flow
 
-We split usage into three stepss: protocol contract initialization, contract instantiation, and chain deployment. The router and multisig contracts require the coordinator's address when being instantiated. To avoid having to predict these addresses in advance, we first instantiate the coordinator, and only afterward provide the router and multisig addresses back to it. The service registry address is also given for convenience. Additionally, we keep contract instantiation and deployment as separate steps so that chain operators have the chance to review and adjust contract parameters before the contracts are fully integrated into the protocol.
+We split usage into three steps: protocol contract initialization, contract instantiation, and chain deployment. The router and multisig contracts require the coordinator's address when being instantiated. To avoid having to predict these addresses in advance, we first instantiate the coordinator, and only afterward provide the router and multisig addresses back to it. The service registry address is also given for convenience. Additionally, we keep contract instantiation and deployment as separate steps so that chain operators have the chance to review and adjust contract parameters before the contracts are fully integrated into the protocol.
 
 ```mermaid
 sequenceDiagram

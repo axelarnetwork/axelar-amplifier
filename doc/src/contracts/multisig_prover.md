@@ -216,8 +216,8 @@ Prover->>+Multisig: ExecuteMsg::RegisterVerifierSet
    completed, the Prover returns the `ProofResponse` struct with the `status` field set to `Pending`.
 8. Relayer sends proof and data to the External Gateway.
 9. The gateway on the External Gateway processes the commands in the data and emits event `SignersRotated`.
-10. The event `SignersRotated` picked up by the Relayer, the Relayer calls Voting Verifier to create a poll.
-11. The Verifiers see the `PollStarted` event and lookup `SignersRotated`` event on the External Gateway and
+10. The event `SignersRotated` is picked up by the Relayer, the Relayer calls Voting Verifier to create a poll.
+11. The Verifiers see the `PollStarted` event and look up `SignersRotated` event on the External Gateway and
     verify event matches verifier set in poll.
 12. The Verifiers then vote on whether the event matches the verifiers or not.
 13. The Relayer calls the Voting Verifier to end the poll and emit `PollEnded` event.

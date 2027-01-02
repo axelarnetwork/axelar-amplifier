@@ -91,7 +91,7 @@ EnableSigning
 ```
 
 ### Authorized Caller Only
-Authorized caller is any contract that is previously authorized from governance by calling `AuthorizeCaller`. 
+Authorized caller is any contract that is previously authorized by governance by calling `AuthorizeCallers`. 
 ```rust
 StartSigningSession { // Can only be called by an authorized contract
     verifier_set_id: String,

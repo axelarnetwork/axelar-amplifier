@@ -266,7 +266,7 @@ pub fn vote(
 
     let quorum_events = results_after_voting
         .difference(results_before_voting)
-        .expect("failed to substract poll results")
+        .expect("failed to subtract poll results")
         .0
         .into_iter()
         .enumerate()

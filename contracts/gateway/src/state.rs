@@ -105,7 +105,7 @@ mod test {
             None
         );
 
-        let unknown_id = CrossChainId::new("chain", "unkown").unwrap();
+        let unknown_id = CrossChainId::new("chain", "unknown").unwrap();
         assert_eq!(
             OUTGOING_MESSAGES
                 .may_load(&deps.storage, &unknown_id)
