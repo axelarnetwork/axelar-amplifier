@@ -21,7 +21,6 @@ use cosmrs::proto::cosmwasm::wasm::v1::{
 use cosmrs::tx::MessageExt;
 use cosmrs::{Any, Coin, Denom, Gas};
 use error_stack::{report, ResultExt};
-use mockall::mock;
 use prost::Message;
 use report::{ErrorExt, ResultCompatExt};
 use thiserror::Error;
@@ -55,7 +54,8 @@ pub enum Error {
     QueryContractState(String),
 }
 
-mock! {
+#[cfg(test)]
+mockall::mock! {
     #[derive(Debug)]
     pub CosmosClient{}
 

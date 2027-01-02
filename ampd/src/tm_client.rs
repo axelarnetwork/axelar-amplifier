@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use error_stack::{Report, Result};
-use mockall::automock;
 use serde::{Deserialize, Serialize};
 use tendermint::block::Height;
 use tendermint_rpc::{Client, HttpClient};
@@ -49,7 +48,7 @@ impl TendermintClient {
     }
 }
 
-#[automock]
+#[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait TmClient {
     async fn latest_block(&self) -> Result<BlockResponse, Error>;
