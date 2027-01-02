@@ -16,7 +16,7 @@ ITS [contract](https://github.com/axelarnetwork/interchain-token-service)).
 
 ## Cross-chain messaging
 
-The ITS Hub makes use of the Axelarnet gateway [contract](../contracts/axelarnet-gateway/) to facilitate sending or
+The ITS Hub makes use of the Axelarnet gateway [contract](../axelarnet-gateway/) to facilitate sending or
 receiving cross-chain messages. Messages are sent via `CallContract`, and received when the Axelarnet gateway is
 executed (by a relayer / user) through `Execute`, which in turn executes ITS Hub's `Execute` method.
 
