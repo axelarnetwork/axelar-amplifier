@@ -1,6 +1,6 @@
 # Axelar Amplifier Integration Guide
 
-This document provides an overview of the contracts on Axelar Amplifier protocol and outlines the steps required to integrate a chain. The document only covers the Amplifier contracts; a comprehensive list on other required components for the integration of a chain into Amplifier can be found in the [Axelar Amplifier Public Docs](https://docs.axelar.dev/dev/amplifier/chain-integration/introduction/).
+This document provides an overview of the contracts on Axelar Amplifier protocol and outlines the steps required to integrate a chain. The document only covers the Amplifier contracts; a comprehensive list of other required components for the integration of a chain into Amplifier can be found in the [Axelar Amplifier Public Docs](https://docs.axelar.dev/dev/amplifier/chain-integration/introduction/).
 
 ---
 
@@ -12,7 +12,7 @@ To connect your chain to the Axelar network via the Interchain Amplifier, you wi
 
 **Gateway**  
 
-A contract on Amplifier that will forward incoming messages to the chain's correspoding verifier contract to check the validity of a transaction and forwards verified transactions onto the Amplifier router. It also receives messages from other chains to be processed by the multisig prover.
+A contract on Amplifier that will forward incoming messages to the chain's corresponding verifier contract to check the validity of a transaction and forwards verified transactions onto the Amplifier router. It also receives messages from other chains to be processed by the multisig prover.
 Most integrators will begin by using or customizing [this](https://github.com/axelarnetwork/axelar-amplifier/tree/main/contracts/gateway/) Gateway Contract.
 
 [Gateway Documentation](../contracts/gateway.md)
@@ -39,9 +39,9 @@ Ampd is the off chain daemon that listens to the Axelar blockchain for specific 
 
 ### Infrastructure Contracts
 
-These core contracts manage essential infrastructure logic for the protocol and typically do not require modification. If your chain does require the modificaiton of any of these contracts, please either file a Github issue or create a pull request with the requested changes to accommodate your chain. 
+These core contracts manage essential infrastructure logic for the protocol and typically do not require modification. If your chain does require the modification of any of these contracts, please either file a Github issue or create a pull request with the requested changes to accommodate your chain. 
 
-There is only one instance of each of these contracts in the protocol; any changes to these contracts must go through an upgrade of the contracts that via Axelar governance.
+There is only one instance of each of these contracts in the protocol; any changes to these contracts must go through an upgrade of the contracts via Axelar governance.
 
 A description of each infrastructure contract can be found as follows:
 * [Coordinator](../contracts/coordinator.md)
@@ -60,7 +60,7 @@ However, it is up to the integrator to determine how to best utilize the referen
 
 ### 2. Configure `ampd`
 
-If your chain is **not EVM-compatible**, you will need to implement an **ampd** module that Amplifier can use to communicate with your chain. Using the [ampd EVM module](https://github.com/axelarnetwork/axelar-amplifier/tree/main/ampd/src/evm) as a design template. 
+If your chain is **not EVM-compatible**, you will need to implement an **ampd** module that Amplifier can use to communicate with your chain. Use the [ampd EVM module](https://github.com/axelarnetwork/axelar-amplifier/tree/main/ampd/src/evm) as a design template. 
 
 NOTE: any modifications you make to `ampd` to support your chain will need to be upstreamed and merged back into the main repository.
 

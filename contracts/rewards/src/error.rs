@@ -19,7 +19,7 @@ pub enum ContractError {
     #[error("error saving rewards pool")]
     SaveRewardsPool,
 
-    #[error("error saving verifier proxy adddress")]
+    #[error("error saving verifier proxy address")]
     SaveProxyAddress,
 
     #[error("error updating rewards pool")]
