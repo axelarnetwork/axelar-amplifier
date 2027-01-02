@@ -169,7 +169,7 @@ pub fn update_pool_params(
     // If the param update reduces the epoch duration such that the current epoch immediately ends,
     // start a new epoch at this block, incrementing the current epoch number by 1.
     // This prevents us from jumping forward an arbitrary number of epochs, and maintains consistency for past events.
-    // (i.e. we are in epoch 0, which started at block 0 and epoch duration is 1000. At epoch 500, the params
+    // (i.e. we are in epoch 0, which started at block 0 and epoch duration is 1000. At block 500, the params
     // are updated to shorten the epoch duration to 100 blocks. We set the epoch number to 1, to prevent skipping
     // epochs 1-4, and so all events prior to the start of epoch 1 have an epoch number of 0)
     let should_end = cur_epoch
@@ -314,7 +314,7 @@ mod test {
         assert_eq!(new_epoch.block_height_started, block_height_started);
     }
 
-    /// When current epoch is called with a block number that is before the current epoch's start date,
+    /// When current epoch is called with a block number that is before the current epoch's starting block,
     /// it should return an error
     #[test]
     fn current_epoch_call_with_block_in_the_past() {
@@ -749,7 +749,7 @@ mod test {
     }
 
     /// Test shortening the epoch duration. This test shortens the epoch duration such that the current epoch doesn't change
-    /// (i.e. we are 10 blocks into the epoch, and we shorten the duration from 100 to 50)
+    /// (i.e. we are at the start of the epoch, and we shorten the duration from 100 to 50)
     #[test]
     #[allow(clippy::arithmetic_side_effects)]
     fn shorten_epoch_duration_same_epoch() {
@@ -813,7 +813,7 @@ mod test {
     }
 
     /// Tests shortening the epoch duration such that the current epoch does change
-    /// (i.e. we are 50 blocks into the epoch, and we shorten the duration to 10 blocks)
+    /// (i.e. we are 20 blocks into the epoch, and we shorten the duration to 10 blocks)
     #[test]
     #[allow(clippy::arithmetic_side_effects)]
     fn shorten_epoch_duration_diff_epoch() {

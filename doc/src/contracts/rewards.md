@@ -21,7 +21,7 @@ R--Send rewards-->W
 The rewards contract is responsible for tracking verifier participation in voting and signing.
 The voting verifier and multisig contract send messages to the rewards contract when verifiers
 participate in events. The rewards contract keeps a tally of how many events each verifier
-participated in. Participation is assessed per epoch, which is a length of time configurable
+participated in. Participation is assessed per epoch, which is a number of blocks configurable
 by governance. Calling `DistributeRewards` distributes rewards for the epoch two epochs prior to the current epoch,
 (so if we are in epoch 2, we distribute rewards for epoch 0). Rewards are split equally amongst
 all participating verifiers in the epoch. The rewards rate (number of tokens distributed per epoch)
