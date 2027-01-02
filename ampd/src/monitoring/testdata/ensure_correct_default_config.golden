@@ -1,5 +1,5 @@
 Enabled Config:
-Enabled { bind_address: 127.0.0.1:3000, channel_size: 1000 }
+Enabled { bind_address: 127.0.0.1:3000, channel_size: 1000, fail_on_bind_error: true }
 
 Disabled Config:
 Disabled
@@ -8,9 +8,11 @@ Enabled Serialized:
 enabled = true
 bind_address = "127.0.0.1:3000"
 channel_size = 1000
+fail_on_bind_error = true
 
 
 Disabled Serialized:
 enabled = false
 bind_address = "127.0.0.1:3000"
 channel_size = 1000
+fail_on_bind_error = true

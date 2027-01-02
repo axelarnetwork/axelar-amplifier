@@ -5,12 +5,14 @@ use axum::routing::MethodRouter;
 use axum::Router;
 use error_stack::{Result, ResultExt};
 use futures::future::join_all;
+use report::LoggableError;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use tracing::info;
+use tracing::{error, info};
+use valuable::Valuable;
 
 use crate::monitoring::endpoints::status;
 use crate::monitoring::metrics;
@@ -38,6 +40,7 @@ pub enum Config {
         bind_address: SocketAddrV4,
         // Safe upper bound for expected metric throughput.
         channel_size: usize,
+        fail_on_bind_error: bool,
     },
 }
 
@@ -57,6 +60,7 @@ impl Config {
         Self::Enabled {
             bind_address: Self::default_bind_addr(),
             channel_size: Self::default_channel_size(),
+            fail_on_bind_error: Self::default_fail_on_bind_error(),
         }
     }
 
@@ -66,6 +70,10 @@ impl Config {
 
     fn default_channel_size() -> usize {
         1000
+    }
+
+    fn default_fail_on_bind_error() -> bool {
+        true
     }
 }
 
@@ -80,6 +88,7 @@ impl Serialize for Config {
             enabled: bool,
             bind_address: SocketAddrV4,
             channel_size: usize,
+            fail_on_bind_error: bool,
         }
 
         let compat = match self {
@@ -87,14 +96,17 @@ impl Serialize for Config {
                 enabled: false,
                 bind_address: Self::default_bind_addr(),
                 channel_size: Self::default_channel_size(),
+                fail_on_bind_error: Self::default_fail_on_bind_error(),
             },
             Config::Enabled {
                 bind_address,
                 channel_size,
+                fail_on_bind_error,
             } => ConfigCompat {
                 enabled: true,
                 bind_address: *bind_address,
                 channel_size: *channel_size,
+                fail_on_bind_error: *fail_on_bind_error,
             },
         };
 
@@ -116,6 +128,8 @@ impl<'de> Deserialize<'de> for Config {
             bind_address: SocketAddrV4,
             #[serde(default = "Config::default_channel_size")]
             channel_size: usize,
+            #[serde(default = "Config::default_fail_on_bind_error")]
+            fail_on_bind_error: bool,
         }
 
         let compat = ConfigCompat::deserialize(deserializer)?;
@@ -124,6 +138,7 @@ impl<'de> Deserialize<'de> for Config {
             Config::Enabled {
                 bind_address: compat.bind_address,
                 channel_size: compat.channel_size,
+                fail_on_bind_error: compat.fail_on_bind_error,
             }
         } else {
             Config::Disabled
@@ -179,6 +194,7 @@ impl Server {
             Config::Enabled {
                 bind_address,
                 channel_size,
+                ..
             } => Self::create_server_with_client(TcpConnector::from(bind_address), channel_size),
 
             Config::Disabled => {
@@ -212,6 +228,56 @@ impl Server {
         let client = Client { metrics_client };
 
         Ok((server, client))
+    }
+
+    /// Creates the monitoring server and client pair and binds the server's address
+    ///
+    /// If the address can't be bound, logs an error and returns a disabled server and client,
+    /// or returns [`Error::Start`] if `fail_on_bind_error` is set.
+    pub async fn new_and_bind(config: Config) -> Result<(Server, Client), Error> {
+        let fail_on_bind_error = matches!(
+            config,
+            Config::Enabled {
+                fail_on_bind_error: true,
+                ..
+            }
+        );
+
+        let (server, client) = Self::new(config)?;
+        match server.bind().await {
+            Ok(server) => Ok((server, client)),
+            Err(err) if fail_on_bind_error => Err(err),
+            Err(err) => {
+                error!(
+                    err = LoggableError::from(&err).as_value(),
+                    "monitoring server could not bind its address; running without /status and \
+                     /metrics (monitoring_server.fail_on_bind_error = false)"
+                );
+
+                Ok((
+                    Server::Disabled,
+                    Client {
+                        metrics_client: metrics::Client::Disabled,
+                    },
+                ))
+            }
+        }
+    }
+
+    /// Binds the server's listening socket now instead of when [`Self::run`] is called
+    ///
+    /// Disabled servers are returned unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Start`] if the configured address cannot be bound.
+    async fn bind(self) -> Result<Self, Error> {
+        match self {
+            Server::Disabled => Ok(Server::Disabled),
+            Server::Enabled { server } => Ok(Server::Enabled {
+                server: server.bind().await?,
+            }),
+        }
     }
 
     /// Runs the monitoring server until the cancellation token is triggered
@@ -268,9 +334,15 @@ impl TcpConnector {
     /// for `Address` variants).
     pub async fn connect(self) -> Result<TcpListener, Error> {
         match self {
-            TcpConnector::Address(addr) => {
-                TcpListener::bind(addr).await.change_context(Error::Start)
-            }
+            TcpConnector::Address(addr) => TcpListener::bind(addr)
+                .await
+                .change_context(Error::Start)
+                .attach_printable_lazy(|| {
+                    format!(
+                        "cannot bind monitoring server to {addr}; \
+                         every process on a host needs its own monitoring_server.bind_address"
+                    )
+                }),
             TcpConnector::Listener(listener) => Ok(listener),
         }
     }
@@ -323,6 +395,15 @@ pub struct HttpServer {
 }
 
 impl HttpServer {
+    async fn bind(self) -> Result<Self, Error> {
+        let listener = self.tcp_connector.connect().await?;
+
+        Ok(HttpServer {
+            tcp_connector: TcpConnector::Listener(listener),
+            ..self
+        })
+    }
+
     async fn serve(self, cancel: CancellationToken) -> Result<(), Error> {
         info!(
             address = self.tcp_connector.bind_address()?.to_string(),
@@ -411,6 +492,7 @@ mod tests {
             Config::Enabled {
                 bind_address: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 4000),
                 channel_size: 500,
+                fail_on_bind_error: true,
             }
         );
 
@@ -481,6 +563,7 @@ mod tests {
         let (server, _) = Server::new(Config::Enabled {
             bind_address: blocked_addr,
             channel_size: 1000,
+            fail_on_bind_error: false,
         })
         .unwrap();
 
@@ -498,6 +581,85 @@ mod tests {
         goldie::assert!(error.current_context().to_string());
     }
 
+    #[async_test]
+    #[traced_test]
+    async fn new_and_bind_logs_and_disables_monitoring_when_address_unavailable() {
+        let listener = listener().await.connect().await.unwrap();
+        let blocked_addr = convert_to_socketaddrv4(listener.local_addr().unwrap());
+
+        let (server, client) = Server::new_and_bind(Config::Enabled {
+            bind_address: blocked_addr,
+            channel_size: 1000,
+            fail_on_bind_error: false,
+        })
+        .await
+        .unwrap();
+
+        assert!(matches!(server, Server::Disabled));
+        assert!(matches!(client.metrics(), metrics::Client::Disabled));
+        assert!(logs_contain("monitoring server could not bind its address"));
+        assert!(logs_contain(&blocked_addr.to_string()));
+
+        // the disabled client must not log a failure for every metric
+        client.metrics().record_metric(metrics::Msg::BlockReceived);
+        assert!(!logs_contain("failed to record metrics"));
+    }
+
+    #[async_test]
+    async fn new_and_bind_fails_when_address_unavailable_and_fail_on_bind_error_is_set() {
+        let listener = listener().await.connect().await.unwrap();
+        let blocked_addr = convert_to_socketaddrv4(listener.local_addr().unwrap());
+
+        let error = Server::new_and_bind(Config::Enabled {
+            bind_address: blocked_addr,
+            channel_size: 1000,
+            fail_on_bind_error: true,
+        })
+        .await
+        .err()
+        .unwrap();
+
+        assert!(matches!(error.current_context(), Error::Start));
+        assert!(
+            format!("{error:?}").contains(&blocked_addr.to_string()),
+            "bind error should name the address that is in use"
+        );
+    }
+
+    #[async_test]
+    async fn new_and_bind_returns_disabled_server_for_disabled_config() {
+        let (server, client) = Server::new_and_bind(Config::Disabled).await.unwrap();
+
+        assert!(matches!(server, Server::Disabled));
+        assert!(matches!(client.metrics(), metrics::Client::Disabled));
+    }
+
+    #[async_test(start_paused = true)]
+    async fn bound_server_serves_on_its_listener() {
+        let bind_address = listener().await.bind_address().unwrap();
+        let status_url = create_endpoint_url(bind_address, "status");
+
+        let (server, _) = Server::new_and_bind(Config::Enabled {
+            bind_address: convert_to_socketaddrv4(bind_address),
+            channel_size: 1000,
+            fail_on_bind_error: true,
+        })
+        .await
+        .unwrap();
+        assert!(matches!(server, Server::Enabled { .. }));
+
+        let cancel = CancellationToken::new();
+        let server_handle = tokio::spawn(server.run(cancel.clone()));
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let response = reqwest::get(status_url).await.unwrap();
+        assert_eq!(reqwest::StatusCode::OK, response.status());
+
+        cancel.cancel();
+        assert!(server_handle.await.unwrap().is_ok());
+    }
+
     #[async_test(start_paused = true)]
     async fn enabled_server_responds_to_status_endpoint_and_shuts_down_gracefully() {
         let bind_address = listener().await.bind_address().unwrap();
@@ -507,6 +669,7 @@ mod tests {
         let (server, _) = Server::new(Config::Enabled {
             bind_address: convert_to_socketaddrv4(bind_address),
             channel_size,
+            fail_on_bind_error: false,
         })
         .unwrap();
         let cancel = CancellationToken::new();
@@ -539,6 +702,7 @@ mod tests {
         let (server, monitoring_client) = Server::new(Config::Enabled {
             bind_address: convert_to_socketaddrv4(bind_address),
             channel_size,
+            fail_on_bind_error: false,
         })
         .unwrap();
         let cancel = CancellationToken::new();
@@ -576,6 +740,7 @@ mod tests {
         let (server, monitoring_client) = Server::new(Config::Enabled {
             bind_address: convert_to_socketaddrv4(bind_address),
             channel_size,
+            fail_on_bind_error: false,
         })
         .unwrap();
         let cancel = CancellationToken::new();
@@ -613,6 +778,7 @@ mod tests {
         let (server, monitoring_client) = Server::new(Config::Enabled {
             bind_address,
             channel_size,
+            fail_on_bind_error: false,
         })
         .unwrap();
         let cancel = CancellationToken::new();
@@ -662,6 +828,7 @@ mod tests {
         let (server, original_client) = Server::new(Config::Enabled {
             bind_address: convert_to_socketaddrv4(bind_address),
             channel_size,
+            fail_on_bind_error: false,
         })
         .unwrap();
         let cancel = CancellationToken::new();
